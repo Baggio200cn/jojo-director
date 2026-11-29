@@ -20,7 +20,7 @@ html, body, #root { height: 100%; }
 .offline-banner { top: 42px; }
 
 body {
-  font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  font-family: Inter, "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
   background: #FAF8F2;
   color: #1A1A1A;
   font-size: 14px;
@@ -51,9 +51,9 @@ body {
   padding: 8px 14px; border: 1px solid #d9dde3; border-radius: 6px;
   background: #ffffff; color: #374151; cursor: pointer; font-size: 13px;
 }
-.review-head button:hover, .review-actions button:hover { border-color: #2563eb; }
+.review-head button:hover, .review-actions button:hover { border-color: var(--jojo-orbit-blue); }
 .review-actions { display: flex; gap: 8px; }
-.review-actions .accent { background: #2563eb; border-color: #2563eb; color: #fff; font-weight: 600; }
+.review-actions .accent { background: var(--jojo-orbit-blue); border-color: var(--jojo-orbit-blue); color: #fff; font-weight: 600; }
 .review-hint { color: #6b7280; font-size: 12px; margin: 10px 0 16px; line-height: 1.7; }
 .review-empty { color: #16a34a; font-size: 16px; padding: 60px; text-align: center; }
 .review-grid {
@@ -71,7 +71,7 @@ body {
 .rc-tag {
   font-size: 10px; padding: 1px 6px; border-radius: 4px; background: #fef3c7; color: #b45309;
 }
-.rc-tag.infra { background: #dbeafe; color: #1d4ed8; }
+.rc-tag.infra { background: #dbeafe; color: var(--jojo-orbit-blue); }
 .rc-tag.content { background: #fee2e2; color: #b91c1c; }
 .rc-btns { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
 .rc-btns button {
@@ -109,7 +109,7 @@ body {
   min-width: 28px; height: 24px; border: none; border-radius: 12px;
   background: transparent; color: #4b5563; cursor: pointer; font-size: 12px;
 }
-.shot-nav button:hover { background: #dbeafe; color: #1d4ed8; }
+.shot-nav button:hover { background: #dbeafe; color: var(--jojo-orbit-blue); }
 
 /* ── 面板分隔条（可拖动） ───────────────── */
 .resizer {
@@ -123,7 +123,7 @@ body {
   border-radius: 2px;
 }
 .resizer:hover, .resizer:active, .resizer:focus-visible { background: #bfdbfe; }
-.resizer:hover::after, .resizer:active::after, .resizer:focus-visible::after { border-color: #2563eb; }
+.resizer:hover::after, .resizer:active::after, .resizer:focus-visible::after { border-color: var(--jojo-orbit-blue); }
 
 /* ── 左侧工具栏 ───────────────────────── */
 .toolbar {
@@ -141,7 +141,7 @@ body {
 /* 左栏页签 */
 .tab-bar { display: flex; gap: 4px; }
 .tab-bar button { flex: 1; text-align: center; padding: 6px 4px; font-size: 12px; }
-.tab-bar button.on { border-color: #2563eb; background: #dbeafe; color: #1d4ed8; }
+.tab-bar button.on { border-color: var(--jojo-orbit-blue); background: #dbeafe; color: var(--jojo-orbit-blue); }
 
 /* Agent 对话 */
 .chat { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
@@ -160,14 +160,14 @@ body {
   border: 1px solid #d9dde3; border-radius: 6px; padding: 8px; font-size: 12px;
   font-family: inherit;
 }
-.chat textarea:focus { outline: none; border-color: #2563eb; }
+.chat textarea:focus { outline: none; border-color: var(--jojo-orbit-blue); }
 .chat .muted { color: #6b7280; font-size: 12px; line-height: 1.7; }
 .chat .field label { font-size: 11px; color: #6b7280; display: block; margin-bottom: 3px; }
 .chat .check-line {
   display: flex; align-items: center; gap: 6px; font-size: 11px; color: #6b7280;
   cursor: pointer; line-height: 1.5;
 }
-.chat .check-line input { accent-color: #2563eb; }
+.chat .check-line input { accent-color: var(--jojo-orbit-blue); }
 .chat select {
   width: 100%; background: #ffffff; color: #1f2937;
   border: 1px solid #d9dde3; border-radius: 6px; padding: 6px; font-size: 12px;
@@ -180,7 +180,7 @@ body {
   position: relative; border: 1px solid #e2e5ea; border-radius: 6px;
   overflow: hidden; cursor: pointer; background: #eef0f3; aspect-ratio: 16/10;
 }
-.asset-item:hover { border-color: #2563eb; }
+.asset-item:hover { border-color: var(--jojo-orbit-blue); }
 .asset-item img, .asset-item video { width: 100%; height: 100%; object-fit: cover; }
 .asset-item .kind {
   position: absolute; right: 4px; bottom: 4px; font-size: 10px; color: #fff;
@@ -216,8 +216,8 @@ body {
   padding: 9px 10px; border: 1px solid #d9dde3; border-radius: 6px;
   background: #ffffff; color: #374151; cursor: pointer; text-align: left; font-size: 13px;
 }
-.toolbar button:hover { border-color: #2563eb; }
-.toolbar button.accent { background: #2563eb; border-color: #2563eb; color: #fff; font-weight: 600; }
+.toolbar button:hover { border-color: var(--jojo-orbit-blue); }
+.toolbar button.accent { background: var(--jojo-orbit-blue); border-color: var(--jojo-orbit-blue); color: #fff; font-weight: 600; }
 .toolbar .divider { height: 1px; background: #e5e7eb; margin: 6px 0; }
 .toolbar .tips {
   margin-top: auto; font-size: 11px; color: #6b7280; line-height: 1.7;
@@ -228,7 +228,7 @@ body {
 .canvas { flex: 1; min-width: 0; position: relative; background: #f8f9fb; }
 .toast {
   position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
-  background: #2563eb; color: #fff; padding: 8px 18px; border-radius: 20px;
+  background: var(--jojo-orbit-blue); color: #fff; padding: 8px 18px; border-radius: 20px;
   font-size: 13px; z-index: 10; box-shadow: 0 4px 16px rgba(0,0,0,.15);
   max-width: 80%;
 }
@@ -239,7 +239,7 @@ body {
   border: 1px solid #d9dde3; background: #ffffff; overflow: hidden;
   box-shadow: 0 1px 3px rgba(0,0,0,.06);
 }
-.jojo-node.selected { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37,99,235,.2); }
+.jojo-node.selected { border-color: var(--jojo-orbit-blue); box-shadow: 0 0 0 2px rgba(37,99,235,.2); }
 .jojo-node .head {
   display: flex; align-items: center; gap: 6px; padding: 7px 10px;
   font-size: 12px; font-weight: 600; background: #f6f7f9;
@@ -248,7 +248,7 @@ body {
 .jojo-node .node-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jojo-node .run-btn {
   margin-left: auto; flex: none; width: 26px; height: 22px;
-  border: none; border-radius: 5px; background: #2563eb; color: #fff;
+  border: none; border-radius: 5px; background: var(--jojo-orbit-blue); color: #fff;
   cursor: pointer; font-size: 11px; line-height: 1;
 }
 .jojo-node .run-btn:disabled { background: #9ca3af; cursor: wait; }
@@ -262,10 +262,10 @@ body {
 /* 连接手柄放大，降低连线难度 */
 .jojo-node .react-flow__handle {
   width: 14px; height: 14px; border-radius: 50%;
-  background: #2563eb; border: 2px solid #ffffff;
+  background: var(--jojo-orbit-blue); border: 2px solid #ffffff;
 }
 .jojo-node .react-flow__handle:hover {
-  background: #60a5fa; box-shadow: 0 0 0 4px rgba(37,99,235,.25);
+  background: var(--jojo-orbit-blue); box-shadow: 0 0 0 4px rgba(37,99,235,.25);
 }
 .jojo-node .body { padding: 8px 10px; font-size: 12px; color: #4b5563; }
 .jojo-node .body img, .jojo-node .body video { width: 100%; border-radius: 5px; margin-top: 6px; display: block; }
@@ -309,7 +309,7 @@ body {
   font-family: inherit;
 }
 .inspector textarea:focus, .inspector input:focus, .inspector select:focus {
-  outline: none; border-color: #2563eb;
+  outline: none; border-color: var(--jojo-orbit-blue);
 }
 .inspector textarea { resize: vertical; }
 .inspector input[type="file"] { font-size: 12px; color: #6b7280; }
@@ -319,7 +319,7 @@ body {
   background: #eef0f3; color: #374151; font-size: 13px;
 }
 .inspector .row button:hover { background: #e2e5ea; }
-.inspector .row button.primary { background: #2563eb; color: #fff; font-weight: 600; }
+.inspector .row button.primary { background: var(--jojo-orbit-blue); color: #fff; font-weight: 600; }
 .inspector .row button:disabled { opacity: 0.5; cursor: not-allowed; }
 .inspector img, .inspector video { width: 100%; border-radius: 6px; }
 .inspector .err { color: #b91c1c; font-size: 12px; word-break: break-all; }
@@ -341,7 +341,7 @@ body {
 .route-badge {
   font-size: 10px; padding: 1px 6px; border-radius: 4px; margin-left: 6px;
 }
-.route-badge.ai_video { background: #dbeafe; color: #1d4ed8; }
+.route-badge.ai_video { background: #dbeafe; color: var(--jojo-orbit-blue); }
 .route-badge.code_render { background: #d1fae5; color: #047857; }
 
 /* 质检 */
@@ -359,7 +359,7 @@ body {
 }
 .brand-row img { width: 34px; height: 34px; border-radius: 8px; }
 .brand-row h1 { font-size: 14px; letter-spacing: 2px; }
-.brand-row:hover h1 { color: #2563eb; }
+.brand-row:hover h1 { color: var(--jojo-orbit-blue); }
 
 /* ── v0.5 首页视图 ───────────────── */
 .home {
@@ -378,7 +378,7 @@ body {
   padding: 14px; display: flex; flex-direction: column; gap: 10px;
   box-shadow: 0 8px 30px rgba(0,0,0,.06);
 }
-.home-box:focus-within { border-color: #2563eb; }
+.home-box:focus-within { border-color: var(--jojo-orbit-blue); }
 .home-box textarea {
   width: 100%; background: transparent; border: none; outline: none; resize: none;
   color: #1f2937; font-size: 15px; line-height: 1.7; font-family: inherit;
@@ -389,7 +389,7 @@ body {
   border-radius: 8px; padding: 6px 8px; font-size: 12px;
 }
 .home-box-foot .send {
-  border: none; border-radius: 10px; background: #2563eb; color: #fff;
+  border: none; border-radius: 10px; background: var(--jojo-orbit-blue); color: #fff;
   padding: 9px 18px; font-size: 14px; font-weight: 600; cursor: pointer;
 }
 .home-box-foot .send:disabled { opacity: .45; cursor: not-allowed; }
@@ -401,7 +401,7 @@ body {
   border: 1px solid #e2e5ea; border-radius: 12px; overflow: hidden; cursor: pointer;
   background: #ffffff; display: flex; flex-direction: column; transition: border-color .15s, transform .15s;
 }
-.proj-card:hover { border-color: #2563eb; transform: translateY(-2px); }
+.proj-card:hover { border-color: var(--jojo-orbit-blue); transform: translateY(-2px); }
 .proj-card img, .proj-card .ph {
   width: 100%; aspect-ratio: 16/10; object-fit: cover; display: flex;
   align-items: center; justify-content: center; font-size: 30px; background: #eef0f3;
@@ -412,7 +412,7 @@ body {
 }
 .proj-card.new { align-items: center; justify-content: center; border-style: dashed; min-height: 150px; }
 .proj-card.new .plus { font-size: 30px; color: #9ca3af; }
-.proj-card.new:hover .plus { color: #2563eb; }
+.proj-card.new:hover .plus { color: var(--jojo-orbit-blue); }
 
 /* ── v0.5 右侧：上参数 / 下常驻对话坞 ───────────────── */
 .inspector { padding: 0; gap: 0; }
@@ -429,7 +429,7 @@ body {
   border: 1px solid #cbd5e1; border-radius: 5px; background: #fff; color: #334155;
   padding: 4px 8px; font-size: 11px; cursor: pointer;
 }
-.panel-width-controls button:hover { border-color: #2563eb; color: #1d4ed8; }
+.panel-width-controls button:hover { border-color: var(--jojo-orbit-blue); color: var(--jojo-orbit-blue); }
 .panel-width-controls button:disabled { opacity: .4; cursor: not-allowed; }
 .agent-dock {
   flex: 1 1 40%; min-height: 180px; max-height: 46%;
@@ -452,10 +452,10 @@ body {
   border: 1px solid #d9dde3; border-radius: 10px; padding: 9px 10px; font-size: 13px;
   font-family: inherit;
 }
-.dock-input textarea:focus { outline: none; border-color: #2563eb; }
+.dock-input textarea:focus { outline: none; border-color: var(--jojo-orbit-blue); }
 .dock-input .send {
   width: 40px; height: 40px; flex: none; border: none; border-radius: 10px;
-  background: #2563eb; color: #fff; font-size: 16px; cursor: pointer;
+  background: var(--jojo-orbit-blue); color: #fff; font-size: 16px; cursor: pointer;
 }
 .dock-input .send:disabled { opacity: .5; }
 .dock-foot { display: flex; align-items: center; gap: 10px; }
@@ -467,14 +467,14 @@ body {
   display: flex; align-items: center; gap: 5px; font-size: 11px; color: #6b7280;
   cursor: pointer; white-space: nowrap;
 }
-.dock-foot .check-line input { accent-color: #2563eb; }
+.dock-foot .check-line input { accent-color: var(--jojo-orbit-blue); }
 
 /* 分镜展开按钮 */
 .expand-btn {
-  border: none; border-radius: 8px; background: #2563eb; color: #fff;
+  border: none; border-radius: 8px; background: var(--jojo-orbit-blue); color: #fff;
   padding: 10px 12px; font-size: 13px; font-weight: 600; cursor: pointer;
 }
-.expand-btn:hover { background: #1d4ed8; }
+.expand-btn:hover { background: var(--jojo-orbit-blue); }
 
 /* ── React Flow 控件浅色化 ───────── */
 .react-flow__controls { box-shadow: 0 4px 16px rgba(0,0,0,.1); border-radius: 8px; overflow: hidden; }
@@ -483,7 +483,7 @@ body {
 }
 .react-flow__controls button:hover { background: #f3f4f6; }
 .react-flow__controls button svg { fill: #4b5563; }
-.react-flow__controls button:hover svg { fill: #2563eb; }
+.react-flow__controls button:hover svg { fill: var(--jojo-orbit-blue); }
 
 /* 质检不合格标记：可点击查看原因 */
 .jojo-node .err.clickable, .jojo-node .qc-badge.clickable { cursor: pointer; }
@@ -504,7 +504,7 @@ body {
 .result .seg.suggest > b { color: #b45309; }
 .result .seg.suggest .adopt {
   border: none; border-radius: 6px; cursor: pointer; font-size: 12px;
-  background: #2563eb; color: #fff; padding: 7px 11px; font-weight: 600;
+  background: var(--jojo-orbit-blue); color: #fff; padding: 7px 11px; font-weight: 600;
 }
 
 /* ── 登录页 ── */
@@ -519,7 +519,7 @@ body {
 .login-tabs { justify-content: center; }
 .login-card input { background: #ffffff; border: 1px solid #d9dde3; border-radius: 8px;
   padding: 11px 12px; color: #1f2937; font-size: 14px; }
-.login-card input:focus { outline: none; border-color: #2563eb; }
+.login-card input:focus { outline: none; border-color: var(--jojo-orbit-blue); }
 .login-err { color: #dc2626; font-size: 13px; }
 .login-go { padding: 11px; font-size: 15px; }
 
@@ -565,7 +565,7 @@ body {
 .zoom-btn { position: absolute; right: 8px; bottom: 10px; width: auto; padding: 5px 12px;
   background: rgba(255, 255, 255, 0.9); border: 1px solid #d9dde3; border-radius: 8px;
   color: #374151; font-size: 12px; }
-.zoom-btn:hover { border-color: #2563eb; color: #2563eb; }
+.zoom-btn:hover { border-color: var(--jojo-orbit-blue); color: var(--jojo-orbit-blue); }
 
 /* 素材体检报告卡 */
 .intake-card { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px;
@@ -582,7 +582,7 @@ body {
   max-height: 180px; overflow-y: auto; background: #ffffff; }
 .lib-folder { padding: 4px 8px; border-radius: 4px; cursor: pointer; color: #4b5563; }
 .lib-folder:hover { background: #f3f4f6; }
-.lib-folder.on { background: #dbeafe; color: #1d4ed8; }
+.lib-folder.on { background: #dbeafe; color: var(--jojo-orbit-blue); }
 .lib-folder.sub { padding-left: 22px; }
 .lib-domain { padding: 4px 6px; cursor: pointer; color: #1f2937; font-weight: 600; }
 .lib-filter { display: flex; gap: 6px; align-items: center; }
@@ -590,7 +590,7 @@ body {
 .lib-filter input { flex: 1; font-size: 12px; padding: 4px 8px; min-width: 0;
   border: 1px solid #d9dde3; border-radius: 6px; background: #ffffff; color: #1f2937; }
 .lib-filter button { padding: 4px 8px; font-size: 12px; }
-.lib-filter button.on { border-color: #2563eb; background: #dbeafe; color: #1d4ed8; }
+.lib-filter button.on { border-color: var(--jojo-orbit-blue); background: #dbeafe; color: var(--jojo-orbit-blue); }
 .asset-item[draggable="true"] { cursor: grab; }
 
 /* ── 教师投稿表单 ── */
@@ -612,10 +612,10 @@ body {
 }
 .home-upload h3 { font-size: 14px; }
 .up-suggest { font-size: 12px; color: #4b5563; display: flex; align-items: center; gap: 6px; }
-.up-suggest b { color: #1d4ed8; }
+.up-suggest b { color: var(--jojo-orbit-blue); }
 .up-suggest .mini, .lib-upload .mini {
   width: auto; padding: 2px 8px; font-size: 11px; border: 1px solid #d9dde3;
-  border-radius: 5px; background: #ffffff; color: #2563eb; cursor: pointer;
+  border-radius: 5px; background: #ffffff; color: var(--jojo-orbit-blue); cursor: pointer;
 }
 
 /* JOJO 品牌说明卡 */
@@ -656,15 +656,15 @@ body {
 .eyebrow { color: #64748b; font-size: 12px; letter-spacing: .04em; }
 .timeline-track { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; max-width: 1180px; margin: 30px auto 0; }
 .timeline-scene { position: relative; min-height: 210px; padding: 44px 18px 18px; border: 1px solid #dce2ec; border-radius: 14px; background: #fff; text-align: left; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 4px 16px rgba(15,23,42,.04); cursor: pointer; }
-.timeline-scene:hover { border-color: #2563eb; box-shadow: 0 8px 22px rgba(37,99,235,.09); }
-.scene-order { position: absolute; top: 14px; left: 16px; width: 24px; height: 24px; border-radius: 50%; background: #2563eb; color: #fff; display: grid; place-items: center; font-size: 12px; }
+.timeline-scene:hover { border-color: var(--jojo-orbit-blue); box-shadow: 0 8px 22px rgba(37,99,235,.09); }
+.scene-order { position: absolute; top: 14px; left: 16px; width: 24px; height: 24px; border-radius: 50%; background: var(--jojo-orbit-blue); color: #fff; display: grid; place-items: center; font-size: 12px; }
 .scene-time { position: absolute; top: 15px; right: 16px; color: #64748b; font-size: 12px; }
 .scene-route { width: fit-content; padding: 3px 8px; border-radius: 6px; background: #eef4ff; color: #2455b8; font-size: 11px; }
 .scene-narration { color: #64748b; font-size: 12px; line-height: 1.65; }
 @media (max-width: 800px) { .teaching-timeline { padding: 20px; } .timeline-head { flex-direction: column; } }
 
-.timeline-scene.selected { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37,99,235,.14); }
-.task-nav button.on { border-color: #2563eb; background: #eaf1ff; color: #1d4ed8; }
+.timeline-scene.selected { border-color: var(--jojo-orbit-blue); box-shadow: 0 0 0 2px rgba(37,99,235,.14); }
+.task-nav button.on { border-color: var(--jojo-orbit-blue); background: #eaf1ff; color: var(--jojo-orbit-blue); }
 
 
 .training-page { height: 100%; overflow: auto; background: #f5f7fb; color: #172033; }
@@ -677,19 +677,19 @@ body {
 .training-notice { margin: 16px 26px 0; padding: 11px 14px; border: 1px solid #fed7aa; border-radius: 9px; background: #fffbeb; color: #9a3412; line-height: 1.7; font-size: 12px; }
 .training-stats { display: flex; gap: 12px; flex-wrap: wrap; margin: 14px 26px; }
 .training-stats span { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 9px 14px; color: #64748b; font-size: 12px; }
-.training-stats b { color: #1d4ed8; font-size: 17px; margin-right: 4px; }
+.training-stats b { color: var(--jojo-orbit-blue); font-size: 17px; margin-right: 4px; }
 .training-workspace { display: grid; grid-template-columns: 190px 330px minmax(430px, 1fr); gap: 14px; padding: 0 26px 26px; align-items: start; }
 .training-taxonomy, .training-browser, .training-detail { background: #fff; border: 1px solid #e2e8f0; border-radius: 11px; }
 .training-taxonomy { padding: 14px 10px; position: sticky; top: 12px; }
 .training-taxonomy h2 { font-size: 14px; margin: 0 8px 10px; }
 .training-taxonomy button { width: 100%; display: flex; justify-content: space-between; text-align: left; border: 0; border-radius: 6px; background: transparent; padding: 8px; color: #334155; cursor: pointer; }
-.training-taxonomy button.on { background: #eaf1ff; color: #1d4ed8; }
+.training-taxonomy button.on { background: #eaf1ff; color: var(--jojo-orbit-blue); }
 .training-taxonomy small { color: #94a3b8; font-size: 10px; }
 .taxonomy-children { padding: 4px 8px 8px 18px; display: flex; flex-direction: column; gap: 7px; color: #64748b; font-size: 11px; line-height: 1.45; }
 .training-browser { overflow: hidden; }
 .training-tabs { display: flex; padding: 10px; gap: 5px; }
 .training-tabs button { flex: 1; border: 0; border-radius: 6px; padding: 8px 4px; background: #f1f5f9; color: #475569; cursor: pointer; font-size: 12px; }
-.training-tabs button.on { background: #2563eb; color: #fff; }
+.training-tabs button.on { background: var(--jojo-orbit-blue); color: #fff; }
 .training-search { width: calc(100% - 20px); margin: 0 10px 8px; border: 1px solid #d8e0eb; border-radius: 6px; padding: 8px; }
 .training-filter { display: flex; gap: 6px; padding: 0 10px 10px; }
 .training-filter select { min-width: 0; flex: 1; border: 1px solid #d8e0eb; border-radius: 6px; padding: 6px; background: #fff; }
@@ -698,7 +698,7 @@ body {
 .training-cards { max-height: 680px; overflow-y: auto; border-top: 1px solid #edf1f5; }
 .training-card { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 7px; border: 0; border-bottom: 1px solid #edf1f5; background: #fff; padding: 13px; text-align: left; cursor: pointer; }
 .training-card:hover, .training-card.on { background: #f0f6ff; }
-.training-card.on { box-shadow: inset 3px 0 #2563eb; }
+.training-card.on { box-shadow: inset 3px 0 var(--jojo-orbit-blue); }
 .training-card b { font-size: 13px; line-height: 1.5; }
 .training-card code, .training-id { color: #64748b; font-size: 10px; word-break: break-all; }
 .review-state { width: fit-content; border-radius: 999px; padding: 3px 8px; background: #f1f5f9; color: #64748b; font-size: 10px; white-space: nowrap; }
@@ -707,13 +707,13 @@ body {
 .training-detail { padding: 20px; min-width: 0; }
 .training-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .training-detail-head h2 { margin-top: 5px; font-size: 19px; line-height: 1.5; }
-.training-kind { color: #2563eb; font-size: 11px; }
+.training-kind { color: var(--jojo-orbit-blue); font-size: 11px; }
 .training-sections { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
 .training-sections section, .review-editor, .review-history { border-top: 1px solid #e8edf3; padding-top: 15px; }
 .training-detail h3 { font-size: 13px; margin-bottom: 9px; }
 .training-detail p, .training-detail li { color: #475569; font-size: 12px; line-height: 1.8; margin: 5px 0; }
 .training-detail ul { padding-left: 18px; }
-.training-detail a { display: inline-block; color: #1d4ed8; margin: 8px 0; font-size: 12px; }
+.training-detail a { display: inline-block; color: var(--jojo-orbit-blue); margin: 8px 0; font-size: 12px; }
 .training-tags { display: flex; gap: 5px; flex-wrap: wrap; margin: 8px 0; }
 .training-tags span { background: #eef4ff; color: #2455b8; border-radius: 5px; padding: 3px 7px; font-size: 10px; }
 .source-row { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; color: #64748b; font-size: 11px; }
@@ -725,7 +725,7 @@ body {
 .review-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
 .review-checks label { color: #475569; font-size: 11px; }
 .review-checks input { margin-right: 6px; }
-.review-editor .accent { align-self: flex-start; border: 0; border-radius: 6px; background: #2563eb; color: #fff; padding: 9px 16px; cursor: pointer; }
+.review-editor .accent { align-self: flex-start; border: 0; border-radius: 6px; background: var(--jojo-orbit-blue); color: #fff; padding: 9px 16px; cursor: pointer; }
 .review-history { margin-top: 18px; }
 .review-record { padding: 10px 0; border-bottom: 1px solid #edf1f5; display: flex; flex-direction: column; gap: 4px; }
 .review-record > span, .review-record small { color: #64748b; font-size: 11px; }
@@ -741,7 +741,8 @@ body {
   --jojo-scene: #00B3A6;
   --jojo-produce: #E6007E;
   --jojo-verify: #FF8A00;
-  --jojo-line: #DEDAD1;
+  --jojo-line: #CFCBC2;
+  --jojo-orbit-blue: #1E7BC6;
 }
 body { background: var(--jojo-paper); color: var(--jojo-ink); }
 .home {
@@ -1148,3 +1149,9 @@ body { background: var(--jojo-paper); color: var(--jojo-ink); }
 .provider-edit-tabs button.on { border-color: var(--jojo-scene); background: #E5F5F3; }
 .provider-route-row.independent { grid-template-columns: 150px minmax(260px, 1fr); }
 @media (max-width: 720px) { .provider-active-section { align-items: flex-start; flex-direction: column; } .provider-edit-tabs { flex-wrap: wrap; } }
+
+@font-face { font-family: Inter; src: url('../fonts/Inter-Regular.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: Inter; src: url('../fonts/Inter-SemiBold.woff2') format('woff2'); font-weight: 600 800; font-style: normal; font-display: swap; }
+
+@font-face { font-family: "Noto Sans CJK SC"; src: url('../fonts/NotoSansSC-Regular.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Noto Sans CJK SC"; src: url('../fonts/NotoSansSC-Bold.woff2') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
