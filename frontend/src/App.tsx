@@ -40,6 +40,15 @@ type BNode = {
   inputs: Record<string, unknown>; outputs: Record<string, unknown>
 }
 
+type ProjectCost = { total: number | null; hasUnpriced: boolean }
+
+const readProjectCost = (stats: { total_cost_cny?: unknown; has_unpriced_generation?: unknown }): ProjectCost => {
+  const total = typeof stats?.total_cost_cny === 'number' && Number.isFinite(stats.total_cost_cny)
+    ? stats.total_cost_cny
+    : null
+  return { total, hasUnpriced: stats?.has_unpriced_generation !== false || total === null }
+}
+
 type Field = {
   key: string; label: string; kind: 'textarea' | 'text' | 'number' | 'select'
   options?: string[]; placeholder?: string
@@ -338,7 +347,7 @@ export default function App() {
   const [upLastCommunityId, setUpLastCommunityId] = useState('')
   const [upProgress, setUpProgress] = useState<{ percent: number; label: string } | null>(null)
   const [upMoveFolder, setUpMoveFolder] = useState('')
-  const [upSuggest, setUpSuggest] = useState<{ folder: string; score: number } | null>(null)
+  const [upSuggest, setUpSuggest] = useState<{ folder: string; score: number | null } | null>(null)
   // ── QC 改判沉淀：人工终裁与机器原判不一致时，收集类型+原因进学习库 ──
   const [overrideDlg, setOverrideDlg] = useState<{ nid: string; verdict: string; orig: string } | null>(null)
   const [corrFailType, setCorrFailType] = useState('误判')
@@ -358,7 +367,7 @@ export default function App() {
   const [connectMenu, setConnectMenu] = useState<{ x: number; y: number; fx: number; fy: number; src: string } | null>(null)
   const connectSrcRef = useRef<string | null>(null)
   const [reviewCount, setReviewCount] = useState(0)
-  const [projCost, setProjCost] = useState<{ total: number; hasUnpriced: boolean } | null>(null)
+  const [projCost, setProjCost] = useState<ProjectCost | null>(null)
   const runStartRef = useRef<Record<string, number>>({})
   const flowRef = useRef<ReactFlowInstance | null>(null)
   const focusAll = () => setTimeout(() => flowRef.current?.fitView({ padding: 0.25, duration: 400 }), 80)
@@ -465,7 +474,7 @@ export default function App() {
       }
     }
     if (transitioned) {
-      api.projectStats(pid).then(s => setProjCost({ total: s.total_cost_cny, hasUnpriced: s.has_unpriced_generation })).catch(() => {})
+      api.projectStats(pid).then(s => setProjCost(readProjectCost(s))).catch(() => {})
       api.reviewQueue(pid).then(r => setReviewCount((r.reviews?.length ?? 0) + (r.failures?.length ?? 0))).catch(() => {})
     }
     setBnodes(map)
@@ -573,7 +582,7 @@ export default function App() {
       await syncGraph(initial.id)
       if (requestedView === 'training') setView('training')
       else if (initial.id === requestedPid) setView('canvas')
-      api.projectStats(initial.id).then(s => setProjCost({ total: s.total_cost_cny, hasUnpriced: s.has_unpriced_generation })).catch(() => {})
+      api.projectStats(initial.id).then(s => setProjCost(readProjectCost(s))).catch(() => {})
       api.reviewQueue(initial.id).then(r => setReviewCount((r.reviews?.length ?? 0) + (r.failures?.length ?? 0))).catch(() => {})
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -611,7 +620,7 @@ export default function App() {
     } else {
       setTimeout(() => flowRef.current?.fitView({ padding: 0.2, duration: 400 }), 250)
     }
-    api.projectStats(pid).then(s => setProjCost(s.total_cost_cny)).catch(() => setProjCost(null))
+    api.projectStats(pid).then(s => setProjCost(readProjectCost(s))).catch(() => setProjCost(null))
     api.reviewQueue(pid).then(r => setReviewCount((r.reviews?.length ?? 0) + (r.failures?.length ?? 0))).catch(() => {})
   }
 
@@ -853,7 +862,10 @@ export default function App() {
     if (!text) { setUpMsg('先选文件或写一句简述，再让机器建议目录'); return }
     try {
       const r = await api.suggestFolder(text)
-      setUpSuggest(r.folder ? { folder: r.folder, score: r.score } : null)
+      setUpSuggest(r.folder ? {
+        folder: r.folder,
+        score: typeof r.score === 'number' && Number.isFinite(r.score) ? r.score : null,
+      } : null)
       setUpMsg(r.folder ? '' : '库内还没有相似素材，暂无法建议（embedding 未开通时此功能静默）')
     } catch { setUpSuggest(null) }
   }
@@ -1014,7 +1026,7 @@ export default function App() {
         <button onClick={askSuggest}>✨ {t('智能建议目录')}</button>
         {upSuggest && (
           <span className="up-suggest">
-            {t('建议：')}<b>{upSuggest.folder}</b>（{upSuggest.score.toFixed(2)}）
+            {t('建议：')}<b>{upSuggest.folder}</b>（{upSuggest.score === null ? '—' : upSuggest.score.toFixed(2)}）
             <button className="mini" onClick={adoptSuggest}>{t('采用')}</button>
           </span>
         )}
@@ -1507,7 +1519,7 @@ export default function App() {
       {authRole === 'invite' && authInfo.usage_today && (
         <span className="muted" style={{ fontSize: 12 }}>
           今日已用 视频{authInfo.usage_today.videos}/{authInfo.limits?.daily_video_limit ?? '-'}条
-          · ¥{authInfo.usage_today.cost.toFixed(1)}/{authInfo.limits?.daily_cost_limit_cny ?? '-'}
+          · ¥{typeof authInfo.usage_today.cost === 'number' && Number.isFinite(authInfo.usage_today.cost) ? authInfo.usage_today.cost.toFixed(1) : '—'}/{authInfo.limits?.daily_cost_limit_cny ?? '-'}
         </span>
       )}
     </div>
@@ -1794,7 +1806,7 @@ export default function App() {
                 {selectedSceneId === scene.sceneId ? '● ' : '○ '}{localizedContent(scene.title, language)}
               </button>
             ))}
-            {projCost != null && <div className="cost-chip">💰 {t('本项目已花')} {projCost.hasUnpriced ? t('费用待核算') : `¥${projCost.total.toFixed(2)}`}</div>}
+            {projCost != null && <div className="cost-chip">💰 {t('本项目已花')} {projCost.hasUnpriced || projCost.total === null ? t('费用待核算') : `¥${projCost.total.toFixed(2)}`}</div>}
           </div>
         )}
         {!taskMode && <div className="tab-bar">
@@ -1810,7 +1822,7 @@ export default function App() {
             <button onClick={tidyLayout}>🧹 一键整理布局</button>
             {projCost != null && (
               <div className="cost-chip" title="本项目累计模型调用成本（MAAO 台账实时计）">
-                💰 {t('本项目已花')} {projCost.hasUnpriced ? t('费用待核算') : `¥${projCost.total.toFixed(2)}`}
+                💰 {t('本项目已花')} {projCost.hasUnpriced || projCost.total === null ? t('费用待核算') : `¥${projCost.total.toFixed(2)}`}
               </div>
             )}
             <div className="style-bar">
