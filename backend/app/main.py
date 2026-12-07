@@ -712,7 +712,7 @@ def expand_storyboard(nid: str, req: ExpandIn):
         route_mode = str(shot.get("route_mode") or "")
         ref_first = str(shot.get("ref_first_url") or "")
         ref_last = str(shot.get("ref_last_url") or "")
-        if route_mode in ("R2", "R3") and ref_first:
+        if route_mode in ("R2", "R3", "provided_frames") and ref_first:
             qc_frame_in = {**qc_frame_in, "ref_frames": [ref_first]}
             qc_in = {**qc_in, "ref_frames": [u for u in (ref_first, ref_last) if u]}
         if route_mode == "R1" and shot.get("ref_clip_url"):
@@ -733,7 +733,7 @@ def expand_storyboard(nid: str, req: ExpandIn):
                    "composition, subjects, positions and lighting; stylized character "
                    "faces only, no photorealistic faces. ")
         f1_in: dict = {"prompt": first_p, "shot_index": i, "size": "2560x1440"}
-        if route_mode == "R2" and ref_first:
+        if route_mode in ("R2", "provided_frames") and ref_first:
             # 真实帧锚定：关键帧直接作为首帧成品（零成本零幻觉）
             f1_in.update({"ref_asset_url": ref_first, "use_ref_as_output": "是"})
         elif route_mode == "R3" and ref_first:
@@ -747,10 +747,10 @@ def expand_storyboard(nid: str, req: ExpandIn):
                           "caption": shot.get("caption") or "",
                           "duration": 10 if sec > 5 else 5, "first_frame_node": f1}
         vx = x0 + 640
-        make_ref_tail = route_mode in ("R2", "R3") and ref_last and ref_last != ref_first
+        make_ref_tail = route_mode in ("R2", "R3", "provided_frames") and ref_last and ref_last != ref_first
         if make_ref_tail:
             f2_in: dict = {"shot_index": i, "size": "2560x1440"}
-            if route_mode == "R2":
+            if route_mode in ("R2", "provided_frames"):
                 f2_in.update({"ref_asset_url": ref_last, "use_ref_as_output": "是"})
             else:
                 f2_in.update({"ref_asset_url": ref_last,

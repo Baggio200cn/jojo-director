@@ -404,7 +404,7 @@ async def _run_image(node: dict) -> dict:
         ref = (db.jloads(rn["outputs"]).get("asset_url") or "") if rn else ""
         if not ref:
             raise ValueError("参考帧节点还没有成品图——请先把首帧跑成功再跑本节点")
-    # R1/R2 锚定直用：参考帧（真实关键帧）直接作为本节点成品，零生成费、零幻觉
+    # 参考帧直用：真实关键帧或制作包已审核帧直接作为本节点成品，零生成费
     if str(inputs.get("use_ref_as_output") or "") in ("是", "1", "true") and ref:
         src_p = ASSETS_DIR / ref.split("/assets/")[-1]
         if not src_p.exists():
@@ -417,7 +417,7 @@ async def _run_image(node: dict) -> dict:
                              "node_id": node["id"], "kind": "image",
                              "filename": fn, "created_at": db.now()})
         return {"asset_id": aid, "asset_url": f"/assets/{fn}",
-                "engine": "ref_anchor", "note": "真实参考帧直用（零成本锚定）"}
+                "engine": "ref_anchor", "note": "参考帧直用（零生成成本）"}
     delta = (inputs.get("edit_delta") or "").strip()
     delta_note = ""
     if delta and not ref:
