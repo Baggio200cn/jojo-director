@@ -104,6 +104,8 @@ const TYPE_META: Record<string, { label: string; icon: string; hint: string; fie
     hint: '把上游所有视频节点按画布从左到右顺序拼接成完整微课，可烧录脚本台词字幕并混入 BGM。本地 ffmpeg，零费用',
     fields: [
       { key: 'burn_subtitles', label: '烧录中文字幕（取项目脚本台词）', kind: 'select', options: ['是', '否'] },
+      { key: 'shot_duration', label: '单镜统一时长（秒，0=保持原长）', kind: 'number' },
+      { key: 'use_original_audio', label: '保留模型原声（独立配音时建议选否）', kind: 'select', options: ['是', '否'] },
       { key: 'bgm', label: '背景音乐', kind: 'select', options: ['舒缓垫乐', '无'] },
       { key: 'bgm_url', label: '自定义音乐素材 URL（可选，如 /assets/xxx.mp4）', kind: 'text' },
     ],

@@ -951,7 +951,8 @@ async def _run_compose(node: dict) -> dict:
 
     def _concat() -> None:
         n = len(videos)
-        with_audio = all(_has_audio(v) for v in videos)
+        with_audio = all(_has_audio(v) for v in videos) and str(inputs.get("use_original_audio") or "是") == "是"
+        shot_duration = float(inputs.get("shot_duration") or 0)
         args = ["ffmpeg", "-y"]
         for v in videos:
             args += ["-i", v]
@@ -967,7 +968,8 @@ async def _run_compose(node: dict) -> dict:
         # 单一字幕轨原则：镜内不再烧字卡，全部文字统一由合成期 SRT 排布
         # 输出 1080p：低分辨率素材 lanczos 上采样
         filt = "".join(
-            f"[{i}:v]scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,"
+            f"[{i}:v]" + (f"trim=duration={shot_duration},tpad=stop_mode=clone:stop_duration={shot_duration}," if shot_duration else "")
+            + f"scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,"
             f"pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24[v{i}];"
             for i in range(n))
         if with_audio:
@@ -1056,7 +1058,7 @@ async def _run_compose(node: dict) -> dict:
                 rr = subprocess.run(
                     ["ffmpeg", "-y", "-stream_loop", "-1", "-i", source,
                      "-t", str(dur), "-map", "0:a:0", "-af",
-                     f"volume=0.5,afade=t=in:st=0:d=2,afade=t=out:st={fade_out}:d=3",
+                     f"loudnorm=I=-24:TP=-3:LRA=7,afade=t=in:st=0:d=2,afade=t=out:st={fade_out}:d=3",
                      "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", bgm_f],
                     capture_output=True, text=True, encoding="utf-8", errors="replace")
             else:
@@ -1088,14 +1090,14 @@ async def _run_compose(node: dict) -> dict:
                     args = ["ffmpeg", "-y", "-i", src, "-i", voice_f, "-i", bgm_f,
                             "-filter_complex",
                             "[0:a][1:a][2:a]amix=inputs=3:duration=first:"
-                            "weights=0.4 1 0.22:normalize=0[a]",
+                            "weights=0.4 1 0.35:normalize=0[a]",
                             "-map", "0:v", "-map", "[a]", "-c:v", "copy",
                             "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", mixed]
                 else:
                     args = ["ffmpeg", "-y", "-i", src, "-i", voice_f, "-i", bgm_f,
                             "-filter_complex",
                             "[1:a][2:a]amix=inputs=2:duration=longest:"
-                            "weights=1 0.22:normalize=0[a]",
+                            "weights=1 0.35:normalize=0[a]",
                             "-map", "0:v", "-map", "[a]", "-c:v", "copy",
                             "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-shortest", mixed]
             elif _has_audio(src):
