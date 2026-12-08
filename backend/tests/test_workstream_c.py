@@ -126,7 +126,7 @@ def test_pair_qc_contract() -> None:
     last = mk_node(pid, "image", "镜头1·尾帧", {"shot_index": 1}, status="succeeded")
     qc = mk_node(pid, "qc", "镜头1·尾帧质检", {
         "domain": "general", "pair_first_node": first,
-        "assertions": [{"text": "教师先给手势，学生随后完成动作"}, "尾帧双脚并拢"],
+        "assertions": [{"text": "教师先给手势，学生随后完成动作"}, "尾帧双脚并拢", "蹲姿被表述为临时减负姿势"],
     })
     mk_edge(pid, last, qc)
     db.update("canvas_nodes", first, {"outputs": json.dumps({"asset_url": "/assets/first.png"})})
@@ -149,7 +149,7 @@ def test_pair_qc_contract() -> None:
         check("C3 配对质检先发首帧再发尾帧", images == ["/assets/first.png", "/assets/last.png"],
               f"实际={images}")
         check("C3 静态图过滤视频与口播断言", "教师先给手势" not in prompt
-              and "尾帧双脚并拢" in prompt)
+              and "蹲姿被表述" not in prompt and "尾帧双脚并拢" in prompt)
     finally:
         executors._chat_json = original_chat
         executors._asset_to_data_uri = original_data_uri
