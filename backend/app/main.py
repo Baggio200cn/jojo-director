@@ -217,10 +217,13 @@ def get_provider_settings(request: Request):
 
 
 @app.put("/api/admin/provider-settings")
-def save_provider_settings(payload: dict, request: Request):
+async def save_provider_settings(payload: dict, request: Request):
     auth.require_admin(request)
     try:
-        return provider_settings.save_settings(payload)
+        result = provider_settings.save_settings(payload)
+        if payload.get("validate"):
+            result["catalogChecks"] = await provider_settings.catalog_checks()
+        return result
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 

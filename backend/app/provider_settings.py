@@ -1,4 +1,5 @@
 """管理员供应商配置：独立档案、单供应商主生产链与目录预检。"""
+import asyncio
 import copy
 import json
 import os
@@ -217,3 +218,17 @@ async def catalog(provider: str) -> dict:
     models = sorted(str(item.get("id")) for item in data if item.get("id"))
     return {"ok": True, "provider": provider, "count": len(models), "models": models,
             "message": "模型目录连通成功；图片/视频生成仍需最小生成预检"}
+
+
+async def catalog_checks() -> dict:
+    async def check(provider: str) -> tuple[str, dict]:
+        if not os.getenv("ARK_API_KEY" if provider == "ark" else "BJMOMA_API_KEY", "").strip():
+            return provider, {"ok": False, "message": "未配置 API Key"}
+        try:
+            result = await catalog(provider)
+            return provider, {"ok": True, "count": result["count"], "message": result["message"]}
+        except ValueError as exc:
+            return provider, {"ok": False, "message": str(exc)}
+
+    results = await asyncio.gather(check("moma"), check("ark"))
+    return dict(results)

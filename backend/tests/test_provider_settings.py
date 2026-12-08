@@ -82,6 +82,23 @@ def main():
               and switched.json()["profiles"]["ark"]["image"] == "ark-image-model"
               and all(row["provider"] == "ark" for row in switched.json()["routes"]
                       if row["key"] in provider_settings.MAIN_ROUTE_KEYS))
+        original_catalog = provider_settings.catalog
+
+        async def fake_catalog(provider):
+            if provider == "moma":
+                return {"count": 171, "message": "MoMA 目录正常"}
+            raise ValueError("火山目录连接失败")
+
+        provider_settings.catalog = fake_catalog
+        try:
+            validated = client.put("/api/admin/provider-settings", json={"validate": True, "env": {}})
+            checks = validated.json()["catalogChecks"]
+            check("保存后分别校验 MoMA 与火山", validated.status_code == 200
+                  and checks["moma"]["ok"] is True and checks["moma"]["count"] == 171
+                  and checks["ark"]["ok"] is False and checks["ark"]["message"] == "火山目录连接失败")
+            check("目录校验不泄露密钥", "new-secret-key" not in validated.text)
+        finally:
+            provider_settings.catalog = original_catalog
         client.close()
         import gc
         gc.collect()

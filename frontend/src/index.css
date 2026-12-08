@@ -1121,8 +1121,9 @@ body { background: var(--jojo-paper); color: var(--jojo-ink); }
 .provider-config .lightbox-head { align-items: flex-start; }
 .provider-config .lightbox-head p { margin-top: 4px; color: #66635D; font-size: 11px; }
 .provider-notice { padding: 10px 12px; border-left: 3px solid var(--jojo-scene); background: #F2FAF8; color: #52605C; font-size: 11px; line-height: 1.7; }
-.provider-error, .provider-success { padding: 10px 12px; border-radius: 7px; font-size: 12px; line-height: 1.6; }
+.provider-error, .provider-success, .provider-warning { padding: 10px 12px; border-radius: 7px; font-size: 12px; line-height: 1.6; }
 .provider-error { background: #FEF2F2; color: #B91C1C; }
+.provider-warning { background: #FFF7E6; color: #8A4B00; }
 .provider-success { background: #ECFDF3; color: #167044; }
 .provider-config-body { display: flex; flex-direction: column; gap: 14px; }
 .provider-section { padding: 14px; border: 1px solid var(--jojo-line); border-radius: 9px; background: #fff; }

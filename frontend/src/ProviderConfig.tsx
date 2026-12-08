@@ -10,6 +10,7 @@ type Settings = {
   providers: Record<Provider, { label: string; baseUrl: string; apiKeyConfigured: boolean; apiKeyMask: string }>
   runtime: { publicBase: string; pubSignConfigured: boolean; ttsAppId: string; ttsVoice: string; ttsTokenConfigured: boolean; whisperModelDir: string }
   routes: RouteSetting[]
+  catalogChecks?: Record<Provider, { ok: boolean; count?: number; message: string }>
 }
 const MAIN_KEYS = ['script', 'storyboard', 'image', 'image_edit', 'video', 'video_hd', 'qc_vision', 'ref_video']
 const AUX_KEYS = ['research', 'embedding']
@@ -25,10 +26,11 @@ export default function ProviderConfig({ open, onClose }: { open: boolean; onClo
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [warning, setWarning] = useState('')
 
   useEffect(() => {
     if (!open) return
-    setError(''); setNotice('')
+    setError(''); setNotice(''); setWarning('')
     api.providerSettings().then((data: Settings) => {
       setSettings(data)
       setActiveProvider(data.activeProvider)
@@ -51,20 +53,25 @@ export default function ProviderConfig({ open, onClose }: { open: boolean; onClo
   }
 
   const save = async () => {
-    setBusy(true); setError(''); setNotice('')
+    setBusy(true); setError(''); setNotice(''); setWarning('')
     try {
-      const result = await api.saveProviderSettings({ env, activeProvider, profiles }) as Settings
+      const result = await api.saveProviderSettings({ env, activeProvider, profiles, validate: true }) as Settings
       setSettings(result)
       setActiveProvider(result.activeProvider)
       setProfiles(result.profiles)
       setEnv(previous => ({ ...previous, ARK_API_KEY: '', BJMOMA_API_KEY: '', PUB_SIGN_KEY: '', TTS_TOKEN: '' }))
-      setNotice(t('配置已保存并即时生效。API Key 未回显；图片和视频仍需最小生成预检。'))
+      const failures = Object.entries(result.catalogChecks || {}).filter(([, check]) => !check.ok)
+      if (failures.length) {
+        setWarning(`${t('配置已保存，但目录校验未通过：')}${failures.map(([provider, check]) => `${provider === 'ark' ? t('火山引擎') : 'MoMA'}：${check.message}`).join('；')}`)
+      } else {
+        setNotice(t('配置已保存，MoMA 与火山目录均连接成功；图片和视频仍需最小生成预检。'))
+      }
     } catch (e) { setError(String(e).replace('Error: ', '')) }
     finally { setBusy(false) }
   }
 
   const testCatalog = async (provider: Provider) => {
-    setBusy(true); setError(''); setNotice('')
+    setBusy(true); setError(''); setNotice(''); setWarning('')
     try {
       const result = await api.providerCatalog(provider) as { count: number; models: string[]; message: string }
       setCatalogs(previous => ({ ...previous, [provider]: result.models }))
@@ -78,6 +85,7 @@ export default function ProviderConfig({ open, onClose }: { open: boolean; onClo
       <div className="lightbox-head"><div><b>{t('API 调用配置')}</b><p>{t('两家供应商独立配置，主生产链整体切换')}</p></div><button onClick={onClose}>✕ {t('关闭')}</button></div>
       <div className="provider-notice">{t('主生产链一次只启用一家供应商；MoMA 与火山的模型配置分别保存，切换不会覆盖。API Key 仅服务端保存，留空表示不修改。')}</div>
       {error && <div className="provider-error">{error}</div>}
+      {warning && <div className="provider-warning" role="alert">{warning}</div>}
       {notice && <div className="provider-success">{notice}</div>}
       {!settings ? <div className="community-empty">{t('正在读取配置…')}</div> : <div className="provider-config-body">
         <section className="provider-section provider-active-section">
