@@ -295,6 +295,12 @@ def test_compose_audio_mix() -> None:
         check("C6 完整合成混入逐镜配音和自定义音乐", "已混入配音+BGM" in result["note"]
               and abs(executors._media_duration(str(output)) - 2) < 0.2
               and executors._has_audio(str(output)), result["note"])
+        probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0",
+                                "-show_entries", "stream=sample_rate,channels", "-of", "json", str(output)],
+                               capture_output=True, text=True, check=True)
+        audio = json.loads(probe.stdout)["streams"][0]
+        check("C6 成片音轨为48kHz双声道", audio["sample_rate"] == "48000" and audio["channels"] == 2,
+              f"实际={audio}")
     finally:
         for path in created:
             Path(path).unlink(missing_ok=True)

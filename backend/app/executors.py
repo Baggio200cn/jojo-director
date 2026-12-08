@@ -840,7 +840,7 @@ def _voice_plan(node: dict, videos: list[str], video_shots: list[int],
                    + f"concat=n={len(videos)}:v=0:a=1[voice]")
     output = str(ASSETS_DIR / f"{asset_id}_voice_timeline.m4a")
     result = subprocess.run(args + ["-filter_complex", ";".join(filters), "-map", "[voice]",
-                                    "-c:a", "aac", "-b:a", "160k", output],
+                                    "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", output],
                             capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode != 0:
         raise RuntimeError("逐镜配音时间轴生成失败：" + result.stderr[-300:])
@@ -1057,7 +1057,7 @@ async def _run_compose(node: dict) -> dict:
                     ["ffmpeg", "-y", "-stream_loop", "-1", "-i", source,
                      "-t", str(dur), "-map", "0:a:0", "-af",
                      f"volume=0.5,afade=t=in:st=0:d=2,afade=t=out:st={fade_out}:d=3",
-                     "-c:a", "aac", "-b:a", "160k", bgm_f],
+                     "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", bgm_f],
                     capture_output=True, text=True, encoding="utf-8", errors="replace")
             else:
                 af = ("[0][1][2][3]amix=inputs=4:duration=longest,"
@@ -1070,7 +1070,7 @@ async def _run_compose(node: dict) -> dict:
                      "-f", "lavfi", "-i", f"sine=frequency=329.63:duration={dur}",
                      "-f", "lavfi", "-i", f"sine=frequency=110:duration={dur}",
                      "-filter_complex", af, "-map", "[a]",
-                     "-c:a", "aac", "-b:a", "160k", bgm_f],
+                     "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", bgm_f],
                     capture_output=True, text=True, encoding="utf-8", errors="replace")
             if rr.returncode != 0:
                 raise RuntimeError(rr.stderr[-200:])
@@ -1090,23 +1090,23 @@ async def _run_compose(node: dict) -> dict:
                             "[0:a][1:a][2:a]amix=inputs=3:duration=first:"
                             "weights=0.4 1 0.22:normalize=0[a]",
                             "-map", "0:v", "-map", "[a]", "-c:v", "copy",
-                            "-c:a", "aac", "-b:a", "160k", mixed]
+                            "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", mixed]
                 else:
                     args = ["ffmpeg", "-y", "-i", src, "-i", voice_f, "-i", bgm_f,
                             "-filter_complex",
                             "[1:a][2:a]amix=inputs=2:duration=longest:"
                             "weights=1 0.22:normalize=0[a]",
                             "-map", "0:v", "-map", "[a]", "-c:v", "copy",
-                            "-c:a", "aac", "-b:a", "160k", "-shortest", mixed]
+                            "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-shortest", mixed]
             elif _has_audio(src):
                 args = ["ffmpeg", "-y", "-i", src, "-i", bgm_f, "-filter_complex",
                         "[0:a][1:a]amix=inputs=2:duration=first:weights=1 0.6[a]",
                         "-map", "0:v", "-map", "[a]", "-c:v", "copy",
-                        "-c:a", "aac", "-b:a", "160k", mixed]
+                        "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", mixed]
             else:
                 args = ["ffmpeg", "-y", "-i", src, "-i", bgm_f,
                         "-map", "0:v", "-map", "1:a", "-c:v", "copy",
-                        "-c:a", "aac", "-b:a", "160k", "-shortest", mixed]
+                        "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-shortest", mixed]
             rr = subprocess.run(args, capture_output=True, text=True,
                                 encoding="utf-8", errors="replace")
             if rr.returncode != 0:
