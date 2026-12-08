@@ -5,7 +5,8 @@
 覆盖：
   C1  compose 排序契约 clip_order_key（shot_index → 上游帧 shot_index → 标题镜头N → 画布行序）
   C2  执行器注册表（10 类型齐全 + sim_import 占位报错 + 未知类型报错）
-  C3  lifespan 启动（import 期无 DB 副作用；TestClient 启动后 health 通过 + 卡死节点复位）
+  C3  配对帧质检（首帧→尾帧送审顺序 + 静态图过滤视频/口播断言）
+  C4  lifespan 启动（import 期无 DB 副作用；TestClient 启动后 health 通过 + 卡死节点复位）
 """
 import asyncio
 import io
@@ -118,7 +119,44 @@ def test_registry() -> None:
         cleanup(pid)
 
 
-# ── C3：lifespan 启动 ───────────────────────────────────────
+# ── C3：配对帧质检的图片顺序与断言阶段 ──────────────────────
+def test_pair_qc_contract() -> None:
+    pid = mk_project("配对质检")
+    first = mk_node(pid, "image", "镜头1·首帧", {"shot_index": 1}, status="succeeded")
+    last = mk_node(pid, "image", "镜头1·尾帧", {"shot_index": 1}, status="succeeded")
+    qc = mk_node(pid, "qc", "镜头1·尾帧质检", {
+        "domain": "general", "pair_first_node": first,
+        "assertions": ["教师先给手势，学生随后完成动作", "尾帧双脚并拢"],
+    })
+    mk_edge(pid, last, qc)
+    db.update("canvas_nodes", first, {"outputs": json.dumps({"asset_url": "/assets/first.png"})})
+    db.update("canvas_nodes", last, {"outputs": json.dumps({"asset_url": "/assets/last.png"})})
+    captured = []
+    original_chat = executors._chat_json
+    original_data_uri = executors._asset_to_data_uri
+
+    async def fake_chat(_route, messages, **_kwargs):
+        captured.extend(messages)
+        return {"results": []}, {"input_tokens": 1, "output_tokens": 1, "reported_model": "fake"}
+
+    executors._chat_json = fake_chat
+    executors._asset_to_data_uri = lambda url: url
+    try:
+        asyncio.run(executors._run_qc(db.get("canvas_nodes", qc)))
+        content = captured[-1]["content"]
+        images = [item["image_url"]["url"] for item in content if item["type"] == "image_url"]
+        prompt = content[0]["text"]
+        check("C3 配对质检先发首帧再发尾帧", images == ["/assets/first.png", "/assets/last.png"],
+              f"实际={images}")
+        check("C3 静态图过滤视频与口播断言", "教师先给手势" not in prompt
+              and "尾帧双脚并拢" in prompt)
+    finally:
+        executors._chat_json = original_chat
+        executors._asset_to_data_uri = original_data_uri
+        cleanup(pid)
+
+
+# ── C4：lifespan 启动 ───────────────────────────────────────
 def test_lifespan() -> None:
     from fastapi.testclient import TestClient
     from app.main import app
@@ -128,10 +166,10 @@ def test_lifespan() -> None:
     try:
         with TestClient(app) as client:
             r = client.get("/api/health")
-            check("C3 lifespan 启动 + health", r.status_code == 200 and r.json().get("ok"))
+            check("C4 lifespan 启动 + health", r.status_code == 200 and r.json().get("ok"))
         n = db.get("canvas_nodes", nid)
         out = db.jloads(n["outputs"])
-        check("C3 卡死节点启动复位", n["status"] == "failed" and "中断" in out.get("error", ""))
+        check("C4 卡死节点启动复位", n["status"] == "failed" and "中断" in out.get("error", ""))
     finally:
         cleanup(pid)
 
@@ -140,6 +178,7 @@ if __name__ == "__main__":
     print("═══ 工作流 C 冒烟测试 ═══")
     test_clip_order()
     test_registry()
+    test_pair_qc_contract()
     test_lifespan()
     print(f"\n通过 {len(PASS)}/{len(PASS) + len(FAIL)}")
     sys.exit(1 if FAIL else 0)

@@ -51,8 +51,8 @@ def load_prompt(name: str) -> str:
 
 
 TIME_WORDS = ("依次", "逐渐", "逐段", "闪烁", "流动", "浮现", "变化", "残影",
-              "渐变", "切换", "先后", "动态", "过程", "闪现", "蒙太奇",
-              "摆动", "同步", "加速", "自动", "回流", "随人物", "随着")
+              "渐变", "切换", "先后", "随后", "次序", "顺序", "口播", "口令", "停顿",
+              "动态", "过程", "闪现", "蒙太奇", "摆动", "同步", "加速", "自动", "回流", "随人物", "随着")
 
 
 def _normalize_shots(sb: dict) -> list[str]:
@@ -1610,8 +1610,9 @@ async def _run_qc(node: dict) -> dict:
             fn = db.get("canvas_nodes", first_node_ref)
             fau = db.jloads(fn["outputs"]).get("asset_url") if fn else None
             if fau:
-                ask += ("\n\n【参考】最后一张附图是同一镜头【已确认的首帧】。被检素材是【配对尾帧】，"
-                        "请对照首帧实图逐条裁决 PAIR 规则（同一世界/变化到位/无破坏性瑕疵）。")
+                ask += ("\n\n【参考】附图按角色顺序提供：第一张是同一镜头【已确认的首帧】，"
+                        "随后一张是被检【配对尾帧】。请按这个顺序对照实图逐条裁决 PAIR 规则"
+                        "（同一世界/变化到位/无破坏性瑕疵），不得颠倒首帧与尾帧。")
         # 视频由首尾帧插值生成时，把两帧也交给裁判：便于区分"视频的错"与"帧的错"
         pair_imgs: list[str] = []
         if target["type"] == "image" and first_node_ref:
@@ -1635,12 +1636,21 @@ async def _run_qc(node: dict) -> dict:
             ask += (f"\n\n【保真对照】最后 {len(ref_frames)} 张图是参考视频的基准帧"
                     "——REF 系列规则以它们为准绳裁决")
         content: list[dict] = [{"type": "text", "text": ask}]
-        for f in frames:
-            content.append({"type": "image_url", "image_url":
-                            {"url": _asset_to_data_uri(f"/assets/{f}")}})
-        for pu in pair_imgs:
-            content.append({"type": "image_url", "image_url":
-                            {"url": _asset_to_data_uri(pu)}})
+        if target["type"] == "image" and pair_imgs:
+            for pu in pair_imgs:
+                content.append({"type": "text", "text": "【首帧】"})
+                content.append({"type": "image_url", "image_url": {"url": _asset_to_data_uri(pu)}})
+            for f in frames:
+                content.append({"type": "text", "text": "【被检尾帧】"})
+                content.append({"type": "image_url", "image_url":
+                                {"url": _asset_to_data_uri(f"/assets/{f}")}})
+        else:
+            for f in frames:
+                content.append({"type": "image_url", "image_url":
+                                {"url": _asset_to_data_uri(f"/assets/{f}")}})
+            for pu in pair_imgs:
+                content.append({"type": "image_url", "image_url":
+                                {"url": _asset_to_data_uri(pu)}})
         for ru in ref_frames:
             content.append({"type": "image_url", "image_url":
                             {"url": _asset_to_data_uri(ru)}})
