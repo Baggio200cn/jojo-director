@@ -104,6 +104,7 @@ const TYPE_META: Record<string, { label: string; icon: string; hint: string; fie
     fields: [
       { key: 'burn_subtitles', label: '烧录中文字幕（取项目脚本台词）', kind: 'select', options: ['是', '否'] },
       { key: 'bgm', label: '背景音乐', kind: 'select', options: ['舒缓垫乐', '无'] },
+      { key: 'bgm_url', label: '自定义音乐素材 URL（可选，如 /assets/xxx.mp4）', kind: 'text' },
     ],
   },
   qc: {

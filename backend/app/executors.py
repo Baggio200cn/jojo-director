@@ -981,18 +981,28 @@ async def _run_compose(node: dict) -> dict:
             dur = max(1.0, float(probe.stdout.strip() or 10))
             fade_out = max(0.0, dur - 3)
             bgm_f = str(ASSETS_DIR / f"{asset_id}_bgm.m4a")
-            af = ("[0][1][2][3]amix=inputs=4:duration=longest,"
-                  "tremolo=f=0.2:d=0.5,lowpass=f=1500,aecho=0.8:0.9:900:0.25,"
-                  f"volume=0.4,afade=t=in:st=0:d=2,afade=t=out:st={fade_out}:d=3[a]")
-            rr = subprocess.run(
-                ["ffmpeg", "-y",
-                 "-f", "lavfi", "-i", f"sine=frequency=220:duration={dur}",
-                 "-f", "lavfi", "-i", f"sine=frequency=261.63:duration={dur}",
-                 "-f", "lavfi", "-i", f"sine=frequency=329.63:duration={dur}",
-                 "-f", "lavfi", "-i", f"sine=frequency=110:duration={dur}",
-                 "-filter_complex", af, "-map", "[a]",
-                 "-c:a", "aac", "-b:a", "160k", bgm_f],
-                capture_output=True, text=True, encoding="utf-8", errors="replace")
+            custom_bgm = str(inputs.get("bgm_url") or "").strip()
+            if custom_bgm:
+                source = str(ASSETS_DIR / custom_bgm.split("/assets/")[-1])
+                rr = subprocess.run(
+                    ["ffmpeg", "-y", "-stream_loop", "-1", "-i", source,
+                     "-t", str(dur), "-map", "0:a:0", "-af",
+                     f"volume=0.5,afade=t=in:st=0:d=2,afade=t=out:st={fade_out}:d=3",
+                     "-c:a", "aac", "-b:a", "160k", bgm_f],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace")
+            else:
+                af = ("[0][1][2][3]amix=inputs=4:duration=longest,"
+                      "tremolo=f=0.2:d=0.5,lowpass=f=1500,aecho=0.8:0.9:900:0.25,"
+                      f"volume=0.4,afade=t=in:st=0:d=2,afade=t=out:st={fade_out}:d=3[a]")
+                rr = subprocess.run(
+                    ["ffmpeg", "-y",
+                     "-f", "lavfi", "-i", f"sine=frequency=220:duration={dur}",
+                     "-f", "lavfi", "-i", f"sine=frequency=261.63:duration={dur}",
+                     "-f", "lavfi", "-i", f"sine=frequency=329.63:duration={dur}",
+                     "-f", "lavfi", "-i", f"sine=frequency=110:duration={dur}",
+                     "-filter_complex", af, "-map", "[a]",
+                     "-c:a", "aac", "-b:a", "160k", bgm_f],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace")
             if rr.returncode != 0:
                 raise RuntimeError(rr.stderr[-200:])
             mixed = str(ASSETS_DIR / f"{asset_id}_mix.mp4")
