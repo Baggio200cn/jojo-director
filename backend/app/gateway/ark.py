@@ -134,7 +134,8 @@ class ArkAdapter:
                            resolution: str = "480p", duration: int = 5,
                            ratio: str = "16:9") -> str:
         """创建视频生成任务，返回方舟任务 id（cgt-...）。"""
-        text = f"{prompt} --ratio {ratio} --resolution {resolution} --duration {duration}"
+        ratio_option = "" if model.startswith("doubao-seedance-2-5") and first_frame_url else f" --ratio {ratio}"
+        text = f"{prompt}{ratio_option} --resolution {resolution} --duration {duration}"
         content: list[dict] = [{"type": "text", "text": text}]
         if first_frame_url:
             content.append({"type": "image_url",

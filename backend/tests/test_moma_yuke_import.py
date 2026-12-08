@@ -21,6 +21,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from app import db, executors, yuke_import
 from app.config import AGENT_MODELS
+from app.gateway import ark as ark_gateway
 from app.gateway import bjmoma as moma_gateway
 from app.main import app
 
@@ -86,6 +87,32 @@ async def test_moma_adapter():
     check("MoMA chat 使用 /v1 路径", calls[0][1].endswith("/v1/chat/completions"))
     check("MoMA image 使用独立图像路径", image["url"].endswith("image.png")
           and calls[1][1].endswith("/v1/images/generations"))
+
+
+async def test_ark_video_prompts():
+    original = ark_gateway._post_retry
+    calls = []
+
+    class FakeResponse:
+        def json(self):
+            return {"id": "cgt-test"}
+
+    async def fake_post(_client, _url, **kwargs):
+        calls.append(kwargs["json"])
+        return FakeResponse()
+
+    ark_gateway._post_retry = fake_post
+    try:
+        adapter = ark_gateway.ArkAdapter()
+        await adapter.video_create("doubao-seedance-2-5-flash-261115", "test", "data:first", "data:last")
+        await adapter.video_create("doubao-seedance-2-0-mini-260615", "test", "data:first", "data:last")
+    finally:
+        ark_gateway._post_retry = original
+    text25 = calls[0]["content"][0]["text"]
+    text20 = calls[1]["content"][0]["text"]
+    check("Seedance 2.5 首尾帧省略 ratio", "--ratio" not in text25
+          and "--resolution 480p" in text25 and "--duration 5" in text25)
+    check("Seedance 2.0 首尾帧保留 ratio", "--ratio 16:9" in text20)
 
 
 def main():
@@ -156,6 +183,7 @@ def main():
         bad = client.post("/api/projects/import/yuke", files={"file": ("bad.zip", b"not-a-zip", "application/zip")})
         check("非法 ZIP 明确拒绝", bad.status_code == 400)
         asyncio.run(test_moma_adapter())
+        asyncio.run(test_ark_video_prompts())
         client.close()
         gc.collect()
 
