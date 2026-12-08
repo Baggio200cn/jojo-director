@@ -1498,17 +1498,14 @@ async def _run_qc(node: dict) -> dict:
     assertions: list[str] = []
     for a in raw_asserts:
         text = str(a.get("text", "")) if isinstance(a, dict) else str(a)
-        if isinstance(a, dict):
-            if target["type"] in ("image",) and a.get("phase") == "video":
-                continue
-        else:
-            # 旧格式字符串断言无 phase 字段：含时间词且被检对象是静态图时同样跳过
-            if target["type"] in ("image",) and any(w in text for w in TIME_WORDS):
-                continue
+        if target["type"] in ("image",) and (
+                (isinstance(a, dict) and a.get("phase") == "video")
+                or any(w in text for w in TIME_WORDS)):
+            continue
         if _is_first_frame and ("最后帧" in text or "尾帧" in text or "最终" in text):
             continue
         assertions.append(text)
-    if not assertions:
+    if not raw_asserts and not assertions:
         for anc in _ancestors(node):
             sb = db.jloads(anc["outputs"]).get("storyboard")
             if sb:
@@ -1705,7 +1702,8 @@ async def _run_qc(node: dict) -> dict:
                    "checklist": checklist}
     # 4) 熔断：同一被检节点连续不合格 2 次即停，给出三条出路，不再无限烧钱
     tgt_out = db.jloads(target["outputs"])
-    prev_fails = int((tgt_out.get("qc") or {}).get("fail_count") or 0)
+    prev_qc = tgt_out.get("qc")
+    prev_fails = int(prev_qc.get("fail_count") or 0) if isinstance(prev_qc, dict) else 0
     fail_count = prev_fails + 1 if outputs["verdict"] == "reject" else 0
     if outputs["verdict"] == "reject" and fail_count >= 2:
         outputs["circuit_breaker"] = True
