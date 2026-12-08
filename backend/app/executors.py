@@ -811,7 +811,7 @@ def _media_duration(path: str) -> float:
 
 
 def _voice_plan(node: dict, videos: list[str], video_shots: list[int],
-                asset_id: str) -> tuple[str, dict[int, float]]:
+                asset_id: str, shot_duration: float = 0) -> tuple[str, dict[int, float]]:
     numbered: dict[int, str] = {}
     for candidate in db.query("canvas_nodes", "project_id=? AND type='tts' AND status='succeeded'",
                               (node["project_id"],)):
@@ -825,7 +825,7 @@ def _voice_plan(node: dict, videos: list[str], video_shots: list[int],
     args = ["ffmpeg", "-y"]
     filters = []
     for index, (shot, video) in enumerate(zip(video_shots, videos)):
-        video_duration = _media_duration(video)
+        video_duration = shot_duration or _media_duration(video)
         voice = numbered[shot]
         voice_duration = _media_duration(voice)
         if not voice_duration:
@@ -967,8 +967,9 @@ async def _run_compose(node: dict) -> dict:
 
         # 单一字幕轨原则：镜内不再烧字卡，全部文字统一由合成期 SRT 排布
         # 输出 1080p：低分辨率素材 lanczos 上采样
+        padding = [max(0.0, shot_duration - _media_duration(video)) for video in videos] if shot_duration else [0.0] * n
         filt = "".join(
-            f"[{i}:v]" + (f"trim=duration={shot_duration},tpad=stop_mode=clone:stop_duration={shot_duration}," if shot_duration else "")
+            f"[{i}:v]" + (f"trim=duration={shot_duration},tpad=stop_mode=clone:stop_duration={padding[i]:.3f}," if shot_duration else "")
             + f"scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,"
             f"pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24[v{i}];"
             for i in range(n))
@@ -986,7 +987,8 @@ async def _run_compose(node: dict) -> dict:
             raise RuntimeError(f"ffmpeg 拼接失败: {rr.stderr[-300:]}")
 
     await asyncio.to_thread(_concat)
-    voice_f, voice_durations = (_voice_plan(node, videos, video_shots, asset_id)
+    voice_f, voice_durations = (_voice_plan(node, videos, video_shots, asset_id,
+                                            float(inputs.get("shot_duration") or 0))
                                 if str(inputs.get("bgm") or "舒缓垫乐") != "无" else ("", {}))
 
     # 字幕：先沿连线找脚本，找不到再查同项目任意已完成的脚本节点

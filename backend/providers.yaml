@@ -65,8 +65,20 @@ pricing:
     per_image: 0.46                     # 同上账单口径（混合均价）
     calibrated: true
   doubao-seedance-2-0-mini-260615:      # Seedance-2.0-mini 视频（按 output tokens）
-    per_million_output_tokens: 7.0      # 估计值！待视频类目账单校准
+    per_million_output_tokens: 23.0     # 官方模型价格页（输入不含视频）
     calibrated: false
+  ep-m-20260707005449-xssjl:            # Seedance-2.0-mini 自定义 EP
+    per_million_output_tokens: 23.0
+    calibrated: false
+  doubao-seedance-2-5-260628:           # Seedance-2.5 视频（按 output tokens）
+    per_million_output_tokens: 70.0     # 官方模型价格页（输入不含视频）
+    calibrated: false
+  doubao-seedance-2-5-flash-261115:     # Seedance-2.5-flash 视频（按 output tokens）
+    per_million_output_tokens: 46.0     # 官方模型价格页（输入不含视频）
+    calibrated: false
+  ep-m-20261113024946-5z4pv:            # Seedream 自定义图片 EP
+    per_image: 0.46
+    calibrated: true
   doubao-seed-2-1-pro-260628:           # 视觉裁判（按 tokens）
     per_million_input_tokens: 0.8       # 估计值
     per_million_output_tokens: 8.0      # 估计值

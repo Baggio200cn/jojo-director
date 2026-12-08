@@ -263,7 +263,7 @@ def test_frame_sequence() -> None:
 def test_compose_audio_mix() -> None:
     pid = mk_project("完整音频合成")
     compose = mk_node(pid, "compose", inputs={
-        "burn_subtitles": "是", "bgm": "舒缓垫乐", "bgm_url": "/assets/c_compose_bgm.mp4",
+        "burn_subtitles": "是", "bgm": "舒缓垫乐", "bgm_url": "/assets/c_compose_bgm.mp4", "shot_duration": 2,
     })
     created = []
     try:
@@ -293,8 +293,8 @@ def test_compose_audio_mix() -> None:
         output = executors.ASSETS_DIR / result["asset_url"].split("/")[-1]
         created.append(output)
         check("C6 完整合成混入逐镜配音和自定义音乐", "已混入配音+BGM" in result["note"]
-              and abs(executors._media_duration(str(output)) - 2) < 0.2
-              and executors._has_audio(str(output)), result["note"])
+              and abs(executors._media_duration(str(output)) - 4) < 0.2
+              and executors._has_audio(str(output)), f"{result['note']}，时长={executors._media_duration(str(output))}")
         probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0",
                                 "-show_entries", "stream=sample_rate,channels", "-of", "json", str(output)],
                                capture_output=True, text=True, check=True)
