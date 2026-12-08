@@ -6,12 +6,14 @@
   C1  compose 排序契约 clip_order_key（shot_index → 上游帧 shot_index → 标题镜头N → 画布行序）
   C2  执行器注册表（10 类型齐全 + sim_import 占位报错 + 未知类型报错）
   C3  配对帧质检（首帧→尾帧送审顺序 + 静态图过滤视频/口播断言）
-  C4  lifespan 启动（import 期无 DB 副作用；TestClient 启动后 health 通过 + 卡死节点复位）
+  C4  逐镜配音时间轴（按画面补停顿 + 字幕不占无配音时段）
+  C5  lifespan 启动（import 期无 DB 副作用；TestClient 启动后 health 通过 + 卡死节点复位）
 """
 import asyncio
 import io
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -156,7 +158,40 @@ def test_pair_qc_contract() -> None:
         cleanup(pid)
 
 
-# ── C4：lifespan 启动 ───────────────────────────────────────
+# ── C4：逐镜配音时间轴与字幕时长 ────────────────────────────
+def test_voice_timeline() -> None:
+    pid = mk_project("逐镜配音")
+    compose = mk_node(pid, "compose")
+    created = []
+    try:
+        videos = []
+        for shot in (1, 2):
+            video = executors.ASSETS_DIR / f"c_voice_{shot}.mp4"
+            voice = executors.ASSETS_DIR / f"c_voice_{shot}.mp3"
+            created += [video, voice]
+            subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=blue:s=64x64:d=5",
+                            "-pix_fmt", "yuv420p", str(video)], capture_output=True, check=True)
+            subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "sine=duration=2", str(voice)],
+                           capture_output=True, check=True)
+            tts = mk_node(pid, "tts", f"镜头{shot}配音", {"shot_index": shot}, status="succeeded")
+            db.update("canvas_nodes", tts, {"outputs": json.dumps({"asset_url": f"/assets/{voice.name}"})})
+            videos.append(str(video))
+        timeline, durations = executors._voice_plan(db.get("canvas_nodes", compose), videos, [1, 2], "c_voice")
+        created.append(Path(timeline))
+        check("C4 配音按镜头停顿并覆盖全部画面", abs(executors._media_duration(timeline) - 10) < 0.2
+              and durations == {1: 2.0, 2: 2.0}, f"实际={executors._media_duration(timeline)}")
+        srt = executors._build_srt({"segments": [
+            {"seconds": 5, "narration": "第一句。"}, {"seconds": 5, "narration": "第二句。"},
+        ]}, 10, durations)
+        check("C4 字幕不占无配音停顿", "00:00:00,000 --> 00:00:01,950" in srt
+              and "00:00:05,000 --> 00:00:06,950" in srt, srt)
+    finally:
+        for path in created:
+            Path(path).unlink(missing_ok=True)
+        cleanup(pid)
+
+
+# ── C5：lifespan 启动 ───────────────────────────────────────
 def test_lifespan() -> None:
     from fastapi.testclient import TestClient
     from app.main import app
@@ -166,10 +201,10 @@ def test_lifespan() -> None:
     try:
         with TestClient(app) as client:
             r = client.get("/api/health")
-            check("C4 lifespan 启动 + health", r.status_code == 200 and r.json().get("ok"))
+            check("C5 lifespan 启动 + health", r.status_code == 200 and r.json().get("ok"))
         n = db.get("canvas_nodes", nid)
         out = db.jloads(n["outputs"])
-        check("C4 卡死节点启动复位", n["status"] == "failed" and "中断" in out.get("error", ""))
+        check("C5 卡死节点启动复位", n["status"] == "failed" and "中断" in out.get("error", ""))
     finally:
         cleanup(pid)
 
@@ -179,6 +214,7 @@ if __name__ == "__main__":
     test_clip_order()
     test_registry()
     test_pair_qc_contract()
+    test_voice_timeline()
     test_lifespan()
     print(f"\n通过 {len(PASS)}/{len(PASS) + len(FAIL)}")
     sys.exit(1 if FAIL else 0)

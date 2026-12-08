@@ -732,8 +732,56 @@ def _has_audio(path: str) -> bool:
     return "audio" in r.stdout
 
 
-def _build_srt(script: dict, total: float | None = None) -> str:
-    """单一字幕轨：解说按成片实际时长缩放对齐，逐句切分（每条≤22字），永不重叠。"""
+def _media_duration(path: str) -> float:
+    result = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                             "-of", "csv=p=0", path], capture_output=True, text=True,
+                            encoding="utf-8", errors="replace")
+    try:
+        return float(result.stdout.strip())
+    except ValueError:
+        return 0.0
+
+
+def _voice_plan(node: dict, videos: list[str], video_shots: list[int],
+                asset_id: str) -> tuple[str, dict[int, float]]:
+    numbered: dict[int, str] = {}
+    for candidate in db.query("canvas_nodes", "project_id=? AND type='tts' AND status='succeeded'",
+                              (node["project_id"],)):
+        shot = _shot_index_of(candidate)
+        url = db.jloads(candidate["outputs"]).get("asset_url", "")
+        if shot and url:
+            numbered[shot] = str(ASSETS_DIR / url.split("/assets/")[-1])
+    if not video_shots or any(shot not in numbered for shot in video_shots):
+        return "", {}
+    durations: dict[int, float] = {}
+    args = ["ffmpeg", "-y"]
+    filters = []
+    for index, (shot, video) in enumerate(zip(video_shots, videos)):
+        video_duration = _media_duration(video)
+        voice = numbered[shot]
+        voice_duration = _media_duration(voice)
+        if not voice_duration:
+            raise ValueError(f"镜头{shot}配音文件无法读取")
+        if voice_duration > video_duration + 0.25:
+            raise ValueError(f"镜头{shot}配音 {voice_duration:.1f} 秒，超过画面 {video_duration:.1f} 秒，请调整语速或精简口播")
+        durations[shot] = voice_duration
+        args += ["-i", voice]
+        filters.append(f"[{index}:a]atrim=duration={video_duration:.3f},"
+                       f"apad=whole_dur={video_duration:.3f}[a{index}]")
+    filters.append("".join(f"[a{index}]" for index in range(len(videos)))
+                   + f"concat=n={len(videos)}:v=0:a=1[voice]")
+    output = str(ASSETS_DIR / f"{asset_id}_voice_timeline.m4a")
+    result = subprocess.run(args + ["-filter_complex", ";".join(filters), "-map", "[voice]",
+                                    "-c:a", "aac", "-b:a", "160k", output],
+                            capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if result.returncode != 0:
+        raise RuntimeError("逐镜配音时间轴生成失败：" + result.stderr[-300:])
+    return output, durations
+
+
+def _build_srt(script: dict, total: float | None = None,
+               voice_durations: dict[int, float] | None = None) -> str:
+    """单一字幕轨：逐镜对齐；有配音时间轴时只在实际说话时段显示字幕。"""
     def ts(sec: float) -> str:
         h, m = divmod(int(sec), 3600)
         m, s = divmod(m, 60)
@@ -742,7 +790,7 @@ def _build_srt(script: dict, total: float | None = None) -> str:
     claimed = sum(float(x.get("seconds", 5)) for x in segs) or 1.0
     scale = (total / claimed) if total else 1.0
     out, idx, t = [], 1, 0.0
-    for seg in segs:
+    for seg_index, seg in enumerate(segs, start=1):
         dur = float(seg.get("seconds", 5)) * scale
         narr = str(seg.get("narration", "")).strip()
         parts = [x for x in re.split(r"(?<=[。！？；])|(?<=[，、])(?=.{12,})", narr) if x.strip()]
@@ -755,12 +803,14 @@ def _build_srt(script: dict, total: float | None = None) -> str:
         if not merged:
             t += dur
             continue
+        caption_dur = (min(dur, float(voice_durations[seg_index]) * scale)
+                       if voice_durations and seg_index in voice_durations else dur)
         w = [max(len(x), 4) for x in merged]
         ws = float(sum(w))
         tt = t
         for x, wi in zip(merged, w):
-            dt = dur * wi / ws
-            out.append(f"{idx}\n{ts(tt)} --> {ts(min(tt + dt - 0.05, t + dur))}\n{x.strip()}\n")
+            dt = caption_dur * wi / ws
+            out.append(f"{idx}\n{ts(tt)} --> {ts(min(tt + dt - 0.05, t + caption_dur))}\n{x.strip()}\n")
             idx += 1
             tt += dt
         t += dur
@@ -801,7 +851,7 @@ async def _run_compose(node: dict) -> dict:
     inputs = db.jloads(node["inputs"])
 
     ups = sorted(_upstream_nodes(node), key=clip_order_key)
-    videos, captions, qc_flags, rights_excluded = [], [], [], []
+    videos, video_shots, captions, qc_flags, rights_excluded = [], [], [], [], []
     for u in ups:
         out = db.jloads(u["outputs"])
         au = out.get("asset_url", "")
@@ -812,6 +862,8 @@ async def _run_compose(node: dict) -> dict:
                 rights_excluded.append(u.get("title") or u["id"])
                 continue
             videos.append(str(ASSETS_DIR / au.split("/assets/")[-1]))
+            order = clip_order_key(u)[0]
+            video_shots.append(order if order < (1 << 30) else len(video_shots) + 1)
             captions.append(str(db.jloads(u["inputs"]).get("caption") or "").strip())
             qc = out.get("qc", {})
             if qc.get("verdict") in ("reject", "needs_human"):
@@ -864,6 +916,8 @@ async def _run_compose(node: dict) -> dict:
             raise RuntimeError(f"ffmpeg 拼接失败: {rr.stderr[-300:]}")
 
     await asyncio.to_thread(_concat)
+    voice_f, voice_durations = (_voice_plan(node, videos, video_shots, asset_id)
+                                if str(inputs.get("bgm") or "舒缓垫乐") != "无" else ("", {}))
 
     # 字幕：先沿连线找脚本，找不到再查同项目任意已完成的脚本节点
     note = ""
@@ -893,7 +947,7 @@ async def _run_compose(node: dict) -> dict:
             except ValueError:
                 _total = 0.0
             (ASSETS_DIR / srt_name).write_text(
-                _build_srt(script, _total or None), encoding="utf-8")
+                _build_srt(script, _total or None, voice_durations or None), encoding="utf-8")
             burned = f"{asset_id}_sub.mp4"
 
             def _burn() -> None:
@@ -944,12 +998,12 @@ async def _run_compose(node: dict) -> dict:
             mixed = str(ASSETS_DIR / f"{asset_id}_mix.mp4")
             src = str(ASSETS_DIR / filename)
             # 配音主轨：项目里有已完成的配音节点则混入（配音 1.0 / 原声 0.4 / BGM 0.22）
-            voice_f = ""
-            for n2 in db.query("canvas_nodes", "project_id=?", (node["project_id"],)):
-                if n2["type"] == "tts" and n2["status"] == "succeeded":
-                    vu = db.jloads(n2["outputs"]).get("asset_url", "")
-                    if vu:
-                        voice_f = str(ASSETS_DIR / vu.split("/assets/")[-1])
+            if not voice_f:
+                for n2 in db.query("canvas_nodes", "project_id=?", (node["project_id"],)):
+                    if n2["type"] == "tts" and n2["status"] == "succeeded":
+                        vu = db.jloads(n2["outputs"]).get("asset_url", "")
+                        if vu:
+                            voice_f = str(ASSETS_DIR / vu.split("/assets/")[-1])
             if voice_f and Path(voice_f).exists():
                 if _has_audio(src):
                     args = ["ffmpeg", "-y", "-i", src, "-i", voice_f, "-i", bgm_f,
@@ -981,6 +1035,8 @@ async def _run_compose(node: dict) -> dict:
             Path(src).unlink()
             Path(mixed).rename(src)
             Path(bgm_f).unlink(missing_ok=True)
+            if voice_durations:
+                Path(voice_f).unlink(missing_ok=True)
             return bool(voice_f)
 
         try:
