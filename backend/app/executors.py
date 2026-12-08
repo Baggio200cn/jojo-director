@@ -1042,6 +1042,7 @@ async def _run_compose(node: dict) -> dict:
     # BGM：合成舒缓垫乐并混入（本地 ffmpeg，零费用）
     if str(inputs.get("bgm") or "舒缓垫乐") != "无":
         def _bgm() -> None:
+            nonlocal voice_f
             probe = subprocess.run(
                 ["ffprobe", "-v", "error", "-show_entries", "format=duration",
                  "-of", "csv=p=0", str(ASSETS_DIR / filename)],

@@ -8,7 +8,8 @@
   C3  配对帧质检（首帧→尾帧送审顺序 + 静态图过滤视频/口播断言）
   C4  逐镜配音时间轴（按画面补停顿 + 字幕不占无配音时段）
   C5  确定性首尾帧序列（10秒本地视频 + 双帧契约）
-  C6  lifespan 启动（import 期无 DB 副作用；TestClient 启动后 health 通过 + 卡死节点复位）
+  C6  完整合成（逐镜配音 + 自定义音乐 + 字幕 + 音轨）
+  C7  lifespan 启动（import 期无 DB 副作用；TestClient 启动后 health 通过 + 卡死节点复位）
 """
 import asyncio
 import io
@@ -258,7 +259,49 @@ def test_frame_sequence() -> None:
         cleanup(pid)
 
 
-# ── C6：lifespan 启动 ───────────────────────────────────────
+# ── C6：完整合成的配音与自定义音乐混合 ──────────────────────
+def test_compose_audio_mix() -> None:
+    pid = mk_project("完整音频合成")
+    compose = mk_node(pid, "compose", inputs={
+        "burn_subtitles": "是", "bgm": "舒缓垫乐", "bgm_url": "/assets/c_compose_bgm.mp4",
+    })
+    created = []
+    try:
+        for shot in (1, 2):
+            video = executors.ASSETS_DIR / f"c_compose_{shot}.mp4"
+            voice = executors.ASSETS_DIR / f"c_compose_voice_{shot}.mp3"
+            created += [video, voice]
+            subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=blue:s=64x64:d=1",
+                            "-pix_fmt", "yuv420p", str(video)], capture_output=True, check=True)
+            subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "sine=duration=0.5", str(voice)],
+                           capture_output=True, check=True)
+            video_node = mk_node(pid, "video", f"镜头{shot}", {"shot_index": shot}, status="succeeded")
+            db.update("canvas_nodes", video_node, {"outputs": json.dumps({"asset_url": f"/assets/{video.name}"})})
+            mk_edge(pid, video_node, compose)
+            tts = mk_node(pid, "tts", f"镜头{shot}配音", {"shot_index": shot}, status="succeeded")
+            db.update("canvas_nodes", tts, {"outputs": json.dumps({"asset_url": f"/assets/{voice.name}", "duration": 0.5})})
+        script = mk_node(pid, "script", status="succeeded")
+        db.update("canvas_nodes", script, {"outputs": json.dumps({"script": {"segments": [
+            {"seconds": 1, "narration": "第一句。"}, {"seconds": 1, "narration": "第二句。"},
+        ]}})})
+        bgm = executors.ASSETS_DIR / "c_compose_bgm.mp4"
+        created.append(bgm)
+        subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=black:s=64x64:d=1",
+                        "-f", "lavfi", "-i", "sine=duration=1", "-shortest", str(bgm)],
+                       capture_output=True, check=True)
+        result = asyncio.run(executors._run_compose(db.get("canvas_nodes", compose)))
+        output = executors.ASSETS_DIR / result["asset_url"].split("/")[-1]
+        created.append(output)
+        check("C6 完整合成混入逐镜配音和自定义音乐", "已混入配音+BGM" in result["note"]
+              and abs(executors._media_duration(str(output)) - 2) < 0.2
+              and executors._has_audio(str(output)), result["note"])
+    finally:
+        for path in created:
+            Path(path).unlink(missing_ok=True)
+        cleanup(pid)
+
+
+# ── C7：lifespan 启动 ───────────────────────────────────────
 def test_lifespan() -> None:
     from fastapi.testclient import TestClient
     from app.main import app
@@ -268,10 +311,10 @@ def test_lifespan() -> None:
     try:
         with TestClient(app) as client:
             r = client.get("/api/health")
-            check("C6 lifespan 启动 + health", r.status_code == 200 and r.json().get("ok"))
+            check("C7 lifespan 启动 + health", r.status_code == 200 and r.json().get("ok"))
         n = db.get("canvas_nodes", nid)
         out = db.jloads(n["outputs"])
-        check("C6 卡死节点启动复位", n["status"] == "failed" and "中断" in out.get("error", ""))
+        check("C7 卡死节点启动复位", n["status"] == "failed" and "中断" in out.get("error", ""))
     finally:
         cleanup(pid)
 
@@ -284,6 +327,7 @@ if __name__ == "__main__":
     test_video_qc_reference_labels()
     test_voice_timeline()
     test_frame_sequence()
+    test_compose_audio_mix()
     test_lifespan()
     print(f"\n通过 {len(PASS)}/{len(PASS) + len(FAIL)}")
     sys.exit(1 if FAIL else 0)
