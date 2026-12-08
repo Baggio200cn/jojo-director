@@ -513,8 +513,76 @@ async def _run_image(node: dict) -> dict:
 
 
 
+def _frame_sequence_path(node: dict, inputs: dict, key: str) -> tuple[str, str]:
+    url = str(inputs.get(f"{key}_url") or "").strip()
+    ref = str(inputs.get(f"{key}_node") or "").strip()
+    if ref:
+        frame_node = db.get("canvas_nodes", ref)
+        if not frame_node or frame_node["status"] != "succeeded":
+            raise ValueError(f"帧关卡：{key} 引用的帧节点尚未生成")
+        outputs = db.jloads(frame_node["outputs"])
+        if (outputs.get("qc") or {}).get("verdict") == "reject":
+            raise ValueError("帧关卡：引用的帧被质检判不合格，请先修复或人工放行")
+        url = str(outputs.get("asset_url") or "")
+    if not url.startswith("/assets/"):
+        raise ValueError(f"首尾帧序列需要本地 {key} 图片")
+    path = ASSETS_DIR / url.split("/assets/")[-1]
+    if not path.is_file():
+        raise ValueError(f"首尾帧序列图片不存在：{url}")
+    return str(path), url
+
+
+async def _run_frame_sequence(node: dict, inputs: dict) -> dict:
+    frames = [_frame_sequence_path(node, inputs, "first_frame")]
+    middle_url = str(inputs.get("middle_frame_url") or "").strip()
+    if middle_url or inputs.get("middle_frame_node"):
+        frames.append(_frame_sequence_path(node, inputs, "middle_frame"))
+    frames.append(_frame_sequence_path(node, inputs, "last_frame"))
+    durations = [3.0, 7.5] if len(frames) == 2 else [2.5, 3.5, 5.0]
+    asset_id = db.new_id("asset")
+    filename = f"{asset_id}.mp4"
+    output = ASSETS_DIR / filename
+    task_id = _record_task(node, "frame_sequence", {"provider": "local", "model": "ffmpeg/frame_sequence"},
+                           {"frames": [url for _, url in frames], "duration": 10})
+
+    def render() -> None:
+        args = ["ffmpeg", "-y"]
+        for (path, _), duration in zip(frames, durations):
+            args += ["-loop", "1", "-t", str(duration), "-i", path]
+        filters = []
+        for index, duration in enumerate(durations):
+            filters.append(f"[{index}:v]scale=1280:720:force_original_aspect_ratio=increase,"
+                           f"crop=1280:720,setsar=1,fps=24,format=yuv420p[v{index}]")
+        previous = "v0"
+        for index in range(1, len(frames)):
+            offset = sum(durations[:index]) - 0.5 * index
+            current = f"x{index}"
+            filters.append(f"[{previous}][v{index}]xfade=transition=fade:duration=0.5:"
+                           f"offset={offset:.3f}[{current}]")
+            previous = current
+        args += ["-filter_complex", ";".join(filters), "-map", f"[{previous}]",
+                 "-t", "10", "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+                 "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(output)]
+        result = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if result.returncode != 0:
+            raise RuntimeError("首尾帧序列渲染失败：" + result.stderr[-400:])
+
+    await asyncio.to_thread(render)
+    db.insert("assets", {"id": asset_id, "project_id": node["project_id"], "node_id": node["id"],
+                         "kind": "video", "filename": filename,
+                         "meta": json.dumps({"resolution": "1280x720", "duration": 10,
+                                             "sourceFrames": [url for _, url in frames]}),
+                         "created_at": db.now()})
+    db.update("model_tasks", task_id, {"status": "succeeded", "finished_at": db.now()})
+    return {"asset_id": asset_id, "asset_url": f"/assets/{filename}",
+            "engine": "frame_sequence", "duration": 10, "resolution": "1280x720",
+            "source_frames": [url for _, url in frames]}
+
+
 async def _run_video(node: dict) -> dict:
     inputs = db.jloads(node["inputs"])
+    if str(inputs.get("engine") or "") in ("frame_sequence", "首尾帧序列"):
+        return await _run_frame_sequence(node, inputs)
     # ── 首尾帧配对预检：两帧不属于同一世界就拒跑，省下注定失败的生成费 ──
     first_ref = str(inputs.get("first_frame_node") or "").strip()
     last_ref = str(inputs.get("last_frame_node") or "").strip()

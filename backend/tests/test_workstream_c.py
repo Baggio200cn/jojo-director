@@ -7,7 +7,8 @@
   C2  执行器注册表（10 类型齐全 + sim_import 占位报错 + 未知类型报错）
   C3  配对帧质检（首帧→尾帧送审顺序 + 静态图过滤视频/口播断言）
   C4  逐镜配音时间轴（按画面补停顿 + 字幕不占无配音时段）
-  C5  lifespan 启动（import 期无 DB 副作用；TestClient 启动后 health 通过 + 卡死节点复位）
+  C5  确定性首尾帧序列（10秒本地视频 + 双帧契约）
+  C6  lifespan 启动（import 期无 DB 副作用；TestClient 启动后 health 通过 + 卡死节点复位）
 """
 import asyncio
 import io
@@ -191,7 +192,33 @@ def test_voice_timeline() -> None:
         cleanup(pid)
 
 
-# ── C5：lifespan 启动 ───────────────────────────────────────
+# ── C5：确定性首尾帧序列视频 ────────────────────────────────
+def test_frame_sequence() -> None:
+    pid = mk_project("首尾帧序列")
+    first = executors.ASSETS_DIR / "c_sequence_first.png"
+    last = executors.ASSETS_DIR / "c_sequence_last.png"
+    output = None
+    try:
+        subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=blue:s=1280x720", "-frames:v", "1", str(first)], capture_output=True, check=True)
+        subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=red:s=1280x720", "-frames:v", "1", str(last)], capture_output=True, check=True)
+        node = mk_node(pid, "video", "镜头1·视频")
+        result = asyncio.run(executors._run_frame_sequence(db.get("canvas_nodes", node), {
+            "first_frame_url": "/assets/c_sequence_first.png", "last_frame_url": "/assets/c_sequence_last.png",
+        }))
+        output = executors.ASSETS_DIR / result["asset_url"].split("/")[-1]
+        check("C5 首尾帧序列输出10秒", abs(executors._media_duration(str(output)) - 10) < 0.2
+              and result["engine"] == "frame_sequence" and output.is_file())
+        check("C5 首尾帧序列使用本地免费引擎", result["resolution"] == "1280x720"
+              and len(result["source_frames"]) == 2)
+    finally:
+        first.unlink(missing_ok=True)
+        last.unlink(missing_ok=True)
+        if output:
+            output.unlink(missing_ok=True)
+        cleanup(pid)
+
+
+# ── C6：lifespan 启动 ───────────────────────────────────────
 def test_lifespan() -> None:
     from fastapi.testclient import TestClient
     from app.main import app
@@ -201,10 +228,10 @@ def test_lifespan() -> None:
     try:
         with TestClient(app) as client:
             r = client.get("/api/health")
-            check("C5 lifespan 启动 + health", r.status_code == 200 and r.json().get("ok"))
+            check("C6 lifespan 启动 + health", r.status_code == 200 and r.json().get("ok"))
         n = db.get("canvas_nodes", nid)
         out = db.jloads(n["outputs"])
-        check("C5 卡死节点启动复位", n["status"] == "failed" and "中断" in out.get("error", ""))
+        check("C6 卡死节点启动复位", n["status"] == "failed" and "中断" in out.get("error", ""))
     finally:
         cleanup(pid)
 
@@ -215,6 +242,7 @@ if __name__ == "__main__":
     test_registry()
     test_pair_qc_contract()
     test_voice_timeline()
+    test_frame_sequence()
     test_lifespan()
     print(f"\n通过 {len(PASS)}/{len(PASS) + len(FAIL)}")
     sys.exit(1 if FAIL else 0)

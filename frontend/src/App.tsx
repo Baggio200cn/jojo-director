@@ -86,6 +86,7 @@ const TYPE_META: Record<string, { label: string; icon: string; hint: string; fie
     hint: '连接上游图像节点后，其成果自动作为首帧；生成约需 1-3 分钟',
     fields: [
       { key: 'prompt', label: '运镜 / 动作提示词', kind: 'textarea', placeholder: '例：Slow push-in shot, camera moves closer to the bottle cap' },
+      { key: 'engine', label: '制作引擎', kind: 'select', options: ['AI生成', '首尾帧序列'] },
       { key: 'resolution', label: '分辨率（正式成片用 1080p）', kind: 'select', options: ['480p', '720p', '1080p'] },
       { key: 'duration', label: '时长（秒）', kind: 'select', options: ['3', '5', '10'] },
       { key: 'skip_pair_check', label: '跳过首尾帧配对预检（已人工确认两帧可用时选"是"）', kind: 'select', options: ['否', '是'] },
