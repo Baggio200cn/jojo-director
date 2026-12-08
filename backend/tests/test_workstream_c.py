@@ -159,6 +159,46 @@ def test_pair_qc_contract() -> None:
         cleanup(pid)
 
 
+def test_video_qc_reference_labels() -> None:
+    pid = mk_project("视频参考帧")
+    first = mk_node(pid, "image", "首帧", status="succeeded")
+    last = mk_node(pid, "image", "尾帧", status="succeeded")
+    video = mk_node(pid, "video", "视频", {"first_frame_node": first, "last_frame_node": last}, status="succeeded")
+    qc = mk_node(pid, "qc", "视频质检", {"domain": "general", "assertions": ["尾帧双脚并拢"]})
+    mk_edge(pid, video, qc)
+    db.update("canvas_nodes", first, {"outputs": json.dumps({"asset_url": "/assets/first.png"})})
+    db.update("canvas_nodes", last, {"outputs": json.dumps({"asset_url": "/assets/last.png"})})
+    path = executors.ASSETS_DIR / "c_qc_video.mp4"
+    db.update("canvas_nodes", video, {"outputs": json.dumps({"asset_url": "/assets/c_qc_video.mp4"})})
+    captured = []
+    original_chat = executors._chat_json
+    original_data_uri = executors._asset_to_data_uri
+
+    async def fake_chat(_route, messages, **_kwargs):
+        captured.extend(messages)
+        return {"results": []}, {"input_tokens": 1, "output_tokens": 1, "reported_model": "fake"}
+
+    executors._chat_json = fake_chat
+    executors._asset_to_data_uri = lambda url: url
+    try:
+        subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=blue:s=64x64:d=1",
+                        "-pix_fmt", "yuv420p", str(path)], capture_output=True, check=True)
+        asyncio.run(executors._run_qc(db.get("canvas_nodes", qc)))
+        content = captured[-1]["content"]
+        images = [item["image_url"]["url"] for item in content if item["type"] == "image_url"]
+        check("C3 视频参考首帧不参与动作次序", content[-4]["type"] == "text"
+              and "不属于视频抽帧" in content[-4]["text"] and images[-2] == "/assets/first.png")
+        check("C3 视频参考尾帧不参与动作次序", content[-2]["type"] == "text"
+              and "不属于视频抽帧" in content[-2]["text"] and images[-1] == "/assets/last.png")
+    finally:
+        executors._chat_json = original_chat
+        executors._asset_to_data_uri = original_data_uri
+        path.unlink(missing_ok=True)
+        for extracted in executors.ASSETS_DIR.glob(f"qcframe_{qc}_*.jpg"):
+            extracted.unlink(missing_ok=True)
+        cleanup(pid)
+
+
 # ── C4：逐镜配音时间轴与字幕时长 ────────────────────────────
 def test_voice_timeline() -> None:
     pid = mk_project("逐镜配音")
@@ -241,6 +281,7 @@ if __name__ == "__main__":
     test_clip_order()
     test_registry()
     test_pair_qc_contract()
+    test_video_qc_reference_labels()
     test_voice_timeline()
     test_frame_sequence()
     test_lifespan()

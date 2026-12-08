@@ -1776,10 +1776,14 @@ async def _run_qc(node: dict) -> dict:
                 content.append({"type": "image_url", "image_url":
                                 {"url": _asset_to_data_uri(f"/assets/{f}")}})
         else:
-            for f in frames:
+            for index, f in enumerate(frames, start=1):
+                if target["type"] == "video":
+                    content.append({"type": "text", "text": f"【视频抽帧 {index}，按时间顺序】"})
                 content.append({"type": "image_url", "image_url":
                                 {"url": _asset_to_data_uri(f"/assets/{f}")}})
-            for pu in pair_imgs:
+            for index, pu in enumerate(pair_imgs):
+                if target["type"] == "video":
+                    content.append({"type": "text", "text": f"【参考{'首帧' if index == 0 else '尾帧'}，不属于视频抽帧，不参与动作次序判断】"})
                 content.append({"type": "image_url", "image_url":
                                 {"url": _asset_to_data_uri(pu)}})
         for ru in ref_frames:
