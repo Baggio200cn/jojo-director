@@ -6,6 +6,8 @@
 backend/assets/*
 !backend/assets/.gitkeep
 backend/runtime_provider_settings.json
+backend/runtime/
+backend/qc_rules/_published.yaml
 backend/repositories/*
 backend/comment_screenshots/*
 

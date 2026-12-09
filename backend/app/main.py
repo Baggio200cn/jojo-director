@@ -15,8 +15,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import (asset_ingest, auth, community, db, document_library, document_text, embeddings, executors, ingestion_review,
-               provider_settings, repository, screenshots, teaching_video_confirm, teaching_video_import, teaching_video_produce, training_library, yuke_import)
+from . import (asset_ingest, auth, community, course_context, db, document_library, document_text, embeddings, executors,
+               feedback_release, golden_eval, ingestion_review, provider_settings, repository, screenshots,
+               teaching_video_confirm, teaching_video_import, teaching_video_produce, training_library, yuke_import)
 from .config import ASSETS_DIR
 
 
@@ -256,6 +257,48 @@ class EdgeIn(BaseModel):
 @app.get("/api/health")
 def health():
     return {"ok": True}
+
+
+@app.post("/api/evals/golden/run")
+def run_golden_evaluation(request: Request, payload: dict | None = None):
+    auth.require_admin(request)
+    return golden_eval.run_golden((payload or {}).get("verdicts"))
+
+
+@app.post("/api/feedback/candidates")
+def create_feedback_candidate(body: dict, request: Request):
+    auth.require_admin(request)
+    try:
+        return feedback_release.create_candidate(str(body.get("domain") or "general"), body.get("rules") or [])
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/feedback/candidates/{candidate_id}/evaluate")
+def evaluate_feedback_candidate(candidate_id: str, request: Request):
+    auth.require_admin(request)
+    try:
+        return feedback_release.evaluate_candidate(candidate_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/feedback/candidates/{candidate_id}/publish")
+def publish_feedback_candidate(candidate_id: str, body: dict, request: Request):
+    auth.require_admin(request)
+    try:
+        return feedback_release.publish_candidate(candidate_id, str(body.get("reviewer") or ""))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/feedback/rollback")
+def rollback_feedback_release(body: dict, request: Request):
+    auth.require_admin(request)
+    try:
+        return feedback_release.rollback(str(body.get("reviewer") or ""))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.get("/api/pub/{exp}/{sig}/{filename}")
@@ -509,6 +552,23 @@ def get_graph(pid: str):
             "edges": db.query("canvas_edges", "project_id=?", (pid,))}
 
 
+@app.get("/api/projects/{pid}/context")
+def get_course_context(pid: str):
+    try:
+        return course_context.build_course_context(pid)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.post("/api/projects/{pid}/context/sync")
+def sync_course_context(pid: str, request: Request):
+    auth.require_admin(request)
+    try:
+        return course_context.sync_project_nodes(pid)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @app.post("/api/projects/{pid}/nodes")
 def create_node(pid: str, n: NodeIn):
     if not db.get("projects", pid):
@@ -694,6 +754,7 @@ def expand_storyboard(nid: str, req: ExpandIn):
     for i, shot in enumerate(shots, start=1):
         y = y0 + 300 + (i - 1) * 480
         sec = int(shot.get("seconds") or 5)
+        capability = course_context.route_for_scene(shot)
         asserts = shot.get("assertions") or []      # 断言直存质检节点，不依赖连线
         # 断言分层：帧质检只考 phase=frame；视频质检考全量（含时间性断言）
         frame_asserts = [a for a in asserts
@@ -746,7 +807,9 @@ def expand_storyboard(nid: str, req: ExpandIn):
         q1 = mk("qc", f"镜头{i}·首帧质检", qc_frame_in, x0 + 320, y + 250)
         link(f1, q1)
         created += 2
-        v_inputs: dict = {"prompt": shot.get("motion") or "", "resolution": "1080p",
+        v_inputs: dict = {"prompt": shot.get("motion") or "",
+                          "engine": capability["engine"] if capability["engine"] in ("ai", "frame_sequence") else "ai",
+                          "resolution": capability.get("resolution", "720p"),
                           "caption": shot.get("caption") or "",
                           "duration": 10 if sec > 5 else 5, "first_frame_node": f1}
         vx = x0 + 640

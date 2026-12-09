@@ -637,7 +637,7 @@ async def _run_video(node: dict) -> dict:
     resolution = inputs.get("resolution", "480p")
     supported = r.get("resolutions")
     if supported and resolution not in supported:
-        resolution = supported[-1]  # 超出模型能力时降到最高支持档
+        raise ValueError(f"当前视频路由 {r.get('model')} 不支持 {resolution}；可选 {supported}，请调整镜头能力路线")
     _pub = gw is bjmoma   # bjmoma 图生只收公网 URL，帧走签名公链
     provider_task_id = await gw.video_create(
         r["model"], inputs["prompt"],
@@ -1540,6 +1540,12 @@ def _load_rules(domain: str) -> list[dict]:
             rules += data.get("rules", [])
     for pack in _topic_packs(domain):      # 课题层并入（规则靠 applies_when 门控）
         rules += pack.get("rules", [])
+    published_path = QC_RULES_DIR / "_published.yaml"
+    if published_path.exists():
+        published = yaml.safe_load(published_path.read_text(encoding="utf-8")) or {}
+        domains = published.get("domains") or {}
+        for name in dict.fromkeys(["general", domain]):
+            rules += domains.get(name) or []
     return rules
 
 

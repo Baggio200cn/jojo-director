@@ -11,6 +11,7 @@ import json
 import httpx
 
 from ..config import provider_conf
+from ..model_gate import video_prompt
 
 TIMEOUT = httpx.Timeout(300.0, connect=15.0)
 RETRY_DELAYS = [10, 20, 40]     # 429 限流退避（秒）
@@ -134,8 +135,7 @@ class ArkAdapter:
                            resolution: str = "480p", duration: int = 5,
                            ratio: str = "16:9") -> str:
         """创建视频生成任务，返回方舟任务 id（cgt-...）。"""
-        ratio_option = "" if model.startswith("doubao-seedance-2-5") and first_frame_url else f" --ratio {ratio}"
-        text = f"{prompt}{ratio_option} --resolution {resolution} --duration {duration}"
+        text = video_prompt(model, prompt, resolution, duration, first_frame_url, ratio)
         content: list[dict] = [{"type": "text", "text": text}]
         if first_frame_url:
             content.append({"type": "image_url",
