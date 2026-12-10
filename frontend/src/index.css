@@ -1156,3 +1156,14 @@ body { background: var(--jojo-paper); color: var(--jojo-ink); }
 
 @font-face { font-family: "Noto Sans CJK SC"; src: url('../fonts/NotoSansSC-Regular.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: "Noto Sans CJK SC"; src: url('../fonts/NotoSansSC-Bold.woff2') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
+
+.error-guidance { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid #FECACA; border-radius: 8px; background: #FEF2F2; color: #991B1B; font-size: 12px; line-height: 1.65; }
+.error-guidance > b { font-size: 13px; }
+.error-guidance-actions > span { font-weight: 600; }
+.error-guidance ol { margin: 4px 0 0; padding-left: 20px; }
+.error-guidance small { color: #7F1D1D; }
+.error-guidance details { border-top: 1px solid #FECACA; padding-top: 6px; }
+.error-guidance summary { cursor: pointer; color: #7F1D1D; }
+.error-guidance pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-word; font: 11px/1.55 inherit; }
+.rf-row { align-items: flex-start; }
+.rf-error { flex: 1; min-width: 0; }

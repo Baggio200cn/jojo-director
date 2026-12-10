@@ -14,7 +14,7 @@ os.environ.setdefault("BJMOMA_API_KEY", "test-dummy-key")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
-from app import config, course_context, db, executors, feedback_release, golden_eval, model_gate
+from app import config, course_context, db, error_guidance, executors, feedback_release, golden_eval, model_gate
 
 PASS, FAIL = [], []
 
@@ -108,6 +108,30 @@ def test_routes_and_context():
         gc.collect()
 
 
+def test_error_guidance():
+    privacy = error_guidance.error_guidance("InputImageSensitiveContentDetected.PrivacyInformation: may contain real person")
+    endpoint = error_guidance.error_guidance("InvalidEndpoint.ClosedEndpoint")
+    resolution = error_guidance.error_guidance("contents[0].text.resolution is not valid: not supported")
+    check("隐私错误给出换帧建议", privacy["summary"] == "输入图片未通过真人隐私审核"
+          and not privacy["retryable"] and any("三维数字人" in item for item in privacy["suggestions"]))
+    check("关闭 EP 与分辨率错误分类", "接入点" in endpoint["summary"] and "720p" in resolution["suggestions"][0])
+    old_db = db.DB_PATH
+    with tempfile.TemporaryDirectory() as tmp:
+        db.DB_PATH = str(Path(tmp) / "errors.db")
+        db.init_db()
+        db.insert("projects", {"id": "proj_error", "title": "错误提示", "created_at": db.now(), "updated_at": db.now()})
+        db.insert("canvas_nodes", {"id": "node_error", "project_id": "proj_error", "type": "video",
+                  "inputs": "{}", "outputs": json.dumps({"error": "InputImageSensitiveContentDetected.PrivacyInformation: may contain real person", "error_class": "content"}),
+                  "status": "failed", "created_at": db.now(), "updated_at": db.now()})
+        from app.main import get_graph, get_node
+        graph_out = next(node for node in get_graph("proj_error")["nodes"] if node["id"] == "node_error")["outputs"]
+        node_out = get_node("node_error")["outputs"]
+        check("历史错误在画布接口自动补充中文建议", graph_out["error_summary"] == privacy["summary"]
+              and node_out["error_suggestions"] and "may contain real person" in node_out["error"])
+        db.DB_PATH = old_db
+        gc.collect()
+
+
 def test_agent_fallback():
     check("可用 DeepSeek 为默认助手", config.AGENT_MODELS[0]["model"] == "deepseek-v4-pro-fy")
     check("默认配置移除已关闭火山 EP", all(item["model"] != "ep-m-20260628072122-2qpsz" for item in config.AGENT_MODELS)
@@ -175,6 +199,7 @@ if __name__ == "__main__":
     test_golden_and_models()
     test_media_contracts()
     test_routes_and_context()
+    test_error_guidance()
     test_agent_fallback()
     test_feedback_release()
     print(f"\n通过 {len(PASS)}/{len(PASS) + len(FAIL)}")

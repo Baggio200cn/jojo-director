@@ -15,6 +15,7 @@ import yaml
 
 from . import db
 from .config import ASSETS_DIR, QC, QC_RULES_DIR, route
+from .error_guidance import error_guidance
 from .gateway.ark import ArkAdapter
 from .gateway.bjmoma import BjmomaAdapter, sign_pub_url
 
@@ -271,6 +272,10 @@ async def execute_node(node_id: str) -> None:
         cur = db.jloads((db.get("canvas_nodes", node_id) or {}).get("outputs"))
         cur["error"] = msg
         cur["error_class"] = err_class
+        advice = error_guidance(msg, err_class)
+        cur["error_summary"] = advice["summary"]
+        cur["error_suggestions"] = advice["suggestions"]
+        cur["error_retryable"] = advice["retryable"]
         db.update("canvas_nodes", node_id, {
             "status": "failed",
             "outputs": json.dumps(cur, ensure_ascii=False),

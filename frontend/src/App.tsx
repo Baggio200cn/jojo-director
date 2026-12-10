@@ -11,6 +11,7 @@ import DocumentView from './DocumentView'
 import BrandFilm from './BrandFilm'
 import CommunityCenter from './CommunityCenter'
 import ProviderConfig from './ProviderConfig'
+import ErrorGuidance from './ErrorGuidance'
 import { localizedRoute, useI18n } from './I18n'
 import { localizedContent } from './contentI18n'
 
@@ -232,7 +233,7 @@ function JojoNode({ id, data, selected }: NodeProps) {
       <div className="body">
         {promptText && <div className="prompt-line">{promptText}</div>}
         {b.status === 'failed' && (
-          <div className="err">✖ {excerpt(out.error, 80) || '执行失败'}</div>
+          <div className="err">✖ {excerpt(out.error_summary || out.error, 80) || '执行失败'}</div>
         )}
         {typeof out.asset_url === 'string' && !(out.asset_url as string).endsWith('.mp4') && (
           <img src={assetUrl(out.asset_url as string)} alt="" draggable={false} />
@@ -300,7 +301,8 @@ export default function App() {
     fails: { id: string; evidence: string }[]; suggested_prompt: string
   }
   type FailItem = { node_id: string; title: string; type: string
-    error: string; error_class: string }
+    error: string; error_class: string; error_summary?: string
+    error_suggestions?: string[]; error_retryable?: boolean }
   const [review, setReview] = useState<{ reviews: ReviewItem[]; failures: FailItem[] }>(
     { reviews: [], failures: [] })
   const [reviewBusy, setReviewBusy] = useState('')
@@ -1768,7 +1770,8 @@ export default function App() {
               <span className={`rc-tag ${f.error_class}`}>
                 {f.error_class === 'infra' ? '网络/服务' : '内容'}</span>
               <b>{f.title || f.type}</b>
-              <span className="muted">{f.error}</span>
+              <div className="rf-error"><ErrorGuidance error={f.error} summary={f.error_summary}
+                suggestions={f.error_suggestions} retryable={f.error_retryable} /></div>
               <button onClick={async () => {
                 try { await api.executeNode(f.node_id); say('已重新执行') }
                 catch (e) { say(`失败: ${e}`) }
@@ -2227,6 +2230,9 @@ export default function App() {
                   <label>首帧</label>
                   <select value={String(draft.first_frame_url ?? '')}
                     onChange={e => setDraft(d => ({ ...d, first_frame_url: e.target.value }))}>
+                    {String(draft.first_frame_url ?? '') && !imageAssets.some(a => a.url === String(draft.first_frame_url)) && (
+                      <option value={String(draft.first_frame_url)}>当前已保存的历史首帧（实际生效）</option>
+                    )}
                     <option value="">自动取上游图像节点成果</option>
                     {imageAssets.map(a => <option key={a.url} value={a.url}>{a.name}</option>)}
                   </select>
@@ -2235,6 +2241,9 @@ export default function App() {
                   <label>尾帧（可选：选了即为首尾帧模式，适合原理动画）</label>
                   <select value={String(draft.last_frame_url ?? '')}
                     onChange={e => setDraft(d => ({ ...d, last_frame_url: e.target.value }))}>
+                    {String(draft.last_frame_url ?? '') && !imageAssets.some(a => a.url === String(draft.last_frame_url)) && (
+                      <option value={String(draft.last_frame_url)}>当前已保存的历史尾帧（实际生效）</option>
+                    )}
                     <option value="">无</option>
                     {imageAssets.map(a => <option key={a.url} value={a.url}>{a.name}</option>)}
                   </select>
@@ -2393,7 +2402,10 @@ export default function App() {
               }} />
             )}
             {typeof selected.outputs?.error === 'string' && (
-              <div className="err">✖ {selected.outputs.error as string}</div>
+              <ErrorGuidance error={selected.outputs.error as string}
+                summary={selected.outputs.error_summary as string | undefined}
+                suggestions={selected.outputs.error_suggestions as string[] | undefined}
+                retryable={selected.outputs.error_retryable as boolean | undefined} />
             )}
           </>
         )}

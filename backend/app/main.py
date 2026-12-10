@@ -19,6 +19,7 @@ from . import (asset_ingest, auth, community, course_context, db, document_libra
                feedback_release, golden_eval, ingestion_review, provider_settings, repository, screenshots,
                teaching_video_confirm, teaching_video_import, teaching_video_produce, training_library, yuke_import)
 from .config import ASSETS_DIR
+from .error_guidance import with_error_guidance
 
 
 def _migrate() -> None:
@@ -547,7 +548,7 @@ def get_graph(pid: str):
     nodes = db.query("canvas_nodes", "project_id=?", (pid,))
     for n in nodes:
         n["inputs"] = db.jloads(n["inputs"])
-        n["outputs"] = db.jloads(n["outputs"])
+        n["outputs"] = with_error_guidance(db.jloads(n["outputs"]))
     return {"nodes": nodes,
             "edges": db.query("canvas_edges", "project_id=?", (pid,))}
 
@@ -882,11 +883,14 @@ def review_queue(pid: str):
                     "suggested_prompt": str(out.get("suggested_prompt", ""))[:400],
                 })
         elif n["status"] == "failed":
-            out = db.jloads(n["outputs"])
+            out = with_error_guidance(db.jloads(n["outputs"]))
             failures.append({
                 "node_id": n["id"], "title": n["title"], "type": n["type"],
-                "error": str(out.get("error", ""))[:160],
+                "error": str(out.get("error", ""))[:500],
                 "error_class": out.get("error_class", "content"),
+                "error_summary": out.get("error_summary", "执行失败"),
+                "error_suggestions": out.get("error_suggestions", []),
+                "error_retryable": out.get("error_retryable", False),
             })
     return {"reviews": items, "failures": failures}
 
@@ -1588,7 +1592,7 @@ def get_node(nid: str):
     if not node:
         raise HTTPException(404, "节点不存在")
     node["inputs"] = db.jloads(node["inputs"])
-    node["outputs"] = db.jloads(node["outputs"])
+    node["outputs"] = with_error_guidance(db.jloads(node["outputs"]))
     return node
 
 
