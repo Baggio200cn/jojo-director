@@ -114,6 +114,8 @@ def test_error_guidance():
     resolution = error_guidance.error_guidance("contents[0].text.resolution is not valid: not supported")
     check("隐私错误给出换帧建议", privacy["summary"] == "输入图片未通过真人隐私审核"
           and not privacy["retryable"] and any("三维数字人" in item for item in privacy["suggestions"]))
+    check("请求 ID 数字不会误判隐私错误为网络故障", error_guidance.classify_error(
+        "InputImageSensitiveContentDetected.PrivacyInformation Request id: 021500500") == "content")
     check("关闭 EP 与分辨率错误分类", "接入点" in endpoint["summary"] and "720p" in resolution["suggestions"][0])
     old_db = db.DB_PATH
     with tempfile.TemporaryDirectory() as tmp:

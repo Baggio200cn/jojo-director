@@ -15,7 +15,7 @@ import yaml
 
 from . import db
 from .config import ASSETS_DIR, QC, QC_RULES_DIR, route
-from .error_guidance import error_guidance
+from .error_guidance import classify_error, error_guidance
 from .gateway.ark import ArkAdapter
 from .gateway.bjmoma import BjmomaAdapter, sign_pub_url
 
@@ -265,9 +265,7 @@ async def execute_node(node_id: str) -> None:
         })
     except Exception as e:
         msg = str(e).strip() or repr(e)  # httpx 超时类异常 str() 可能为空
-        infra_kw = ("网络异常", "Timeout", "Connect", "Overloaded", "overloaded",
-                    "下载失败", "503", "500", "ServerBusy")
-        err_class = "infra" if any(k in msg for k in infra_kw) else "content"
+        err_class = classify_error(msg)
         # 合并而非覆盖：失败不得抹掉已有成果（如已上传的参考视频 asset_url）
         cur = db.jloads((db.get("canvas_nodes", node_id) or {}).get("outputs"))
         cur["error"] = msg

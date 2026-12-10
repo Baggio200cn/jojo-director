@@ -1,6 +1,17 @@
 """把供应商原始错误转换为可执行的中文修复建议。"""
 
 
+def classify_error(message: str) -> str:
+    text = message.split(" Request id:")[0].lower()
+    content_markers = ("sensitivecontentdetected", "privacyinformation", "invalidendpoint",
+                       "closedendpoint", "authenticationerror", "invalidparameter", "access denied",
+                       "api key doesn't exist", "resolution")
+    if any(marker in text for marker in content_markers):
+        return "content"
+    infra_markers = ("网络异常", "timeout", "connect", "overloaded", "下载失败", "503", "500", "serverbusy")
+    return "infra" if any(marker in text for marker in infra_markers) else "content"
+
+
 def error_guidance(message: str, error_class: str = "content") -> dict:
     text = message.lower()
     if "inputimagesensitivecontentdetected" in text or "may contain real person" in text:
