@@ -1891,6 +1891,15 @@ async def _run_qc(node: dict) -> dict:
 
 
 
+def _agent_endpoint_error(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return any(marker in text for marker in (
+        "closedendpoint", "invalidendpoint", "authenticationerror", "api key doesn't exist",
+        "access denied", "good standing", "http401", "http403", "http429", "http500",
+        "http502", "http503", "http504", "网络异常", "网络重试耗尽", "temporarily unavailable",
+    ))
+
+
 async def run_agent(project_id: str, message: str, model: str | None = None,
                     research: bool = False,
                     history: list[dict] | None = None) -> dict:
@@ -1944,25 +1953,48 @@ async def run_agent(project_id: str, message: str, model: str | None = None,
                     f"【用户本轮消息】{message}{research_block}")
 
     plan = None
-    last_err = ""
-    for attempt in range(2):  # 模型偶发输出非 JSON 时自动重试一次
-        resp = await _gw(r).chat(r["model"], [
-            {"role": "system", "content": load_prompt("agent_system")},
-            {"role": "user", "content": user_content if attempt == 0 else
-             user_content + "\n\n（上次输出不是合法 JSON，请严格只输出 JSON 对象，不要任何其他文字）"},
-        ], json_mode=True)
-        try:
-            text = resp["text"].strip()
-            # 容错：剥掉可能的 markdown 代码块包裹
-            if text.startswith("```"):
-                text = text.split("```")[1]
-                text = text[4:] if text.startswith("json") else text
-            plan = json.loads(text)
+    resp = None
+    requested = r
+    route_errors = []
+    candidates = ([selected] if selected else []) + [item for item in AGENT_MODELS if item != selected]
+    if not candidates:
+        candidates = [r]
+    for candidate in candidates:
+        r = {"provider": candidate.get("provider", "ark"), "model": candidate["model"]}
+        route_failed = False
+        last_err = ""
+        for attempt in range(2):  # 模型偶发输出非 JSON 时自动重试一次
+            try:
+                resp = await _gw(r).chat(r["model"], [
+                    {"role": "system", "content": load_prompt("agent_system")},
+                    {"role": "user", "content": user_content if attempt == 0 else
+                     user_content + "\n\n（上次输出不是合法 JSON，请严格只输出 JSON 对象，不要任何其他文字）"},
+                ], json_mode=True)
+            except Exception as exc:
+                if not _agent_endpoint_error(exc):
+                    raise
+                route_errors.append(f"{candidate.get('label', r['model'])}: {str(exc).split(' Request id:')[0][:140]}")
+                route_failed = True
+                break
+            try:
+                text = resp["text"].strip()
+                # 容错：剥掉可能的 markdown 代码块包裹
+                if text.startswith("```"):
+                    text = text.split("```")[1]
+                    text = text[4:] if text.startswith("json") else text
+                loaded = json.loads(text)
+                if not isinstance(loaded, dict):
+                    raise ValueError("规划结果必须是 JSON 对象")
+                plan = loaded
+                break
+            except Exception as e:
+                last_err = f"{e}: {resp['text'][:100]}"
+        if plan is not None:
             break
-        except Exception as e:
-            last_err = f"{e}: {resp['text'][:100]}"
-    if plan is None:
-        raise RuntimeError(f"规划模型两次都未返回有效 JSON，请换个说法或换个模型重试。{last_err}")
+        if not route_failed:
+            route_errors.append(f"{candidate.get('label', r['model'])}: 两次未返回有效 JSON {last_err}")
+    if plan is None or resp is None:
+        raise RuntimeError("所有助手模型均暂不可用，请稍后重试。" + "；".join(route_errors[-3:]))
 
     allowed = {"tts", "enhance", "script", "storyboard", "image", "video", "code_render",
                "compose", "qc", "ref_video"}
@@ -2053,11 +2085,19 @@ async def run_agent(project_id: str, message: str, model: str | None = None,
             ran += 1
 
     reply = plan.get("reply", "已处理")
+    fallback = r != requested
+    actual = next((item for item in AGENT_MODELS
+                   if item.get("provider") == r["provider"] and item.get("model") == r["model"]), None)
+    if fallback:
+        reply = f"原选择模型暂不可用，已切换至 {actual.get('label', r['model']) if actual else r['model']}。\n\n" + reply
     if lint_notes:
         reply += "\n（系统校验：" + "；".join(lint_notes[:5]) + "）"
     return {"reply": reply, "created": created, "ran": ran,
             "created_ids": [nid for nid, _, _, _ in created_meta],
             "research": research_note,
+            "model": {"provider": r["provider"], "model": r["model"],
+                      "label": actual.get("label", r["model"]) if actual else r["model"]},
+            "fallback": fallback,
             "tokens": resp["input_tokens"] + resp["output_tokens"]}
 
 

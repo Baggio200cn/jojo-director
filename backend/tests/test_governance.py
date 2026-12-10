@@ -1,4 +1,5 @@
 """P0/P1 治理离线测试：黄金契约、模型准入、能力路由与可回滚发布。"""
+import asyncio
 import gc
 import io
 import json
@@ -13,7 +14,7 @@ os.environ.setdefault("BJMOMA_API_KEY", "test-dummy-key")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
-from app import course_context, db, feedback_release, golden_eval, model_gate
+from app import config, course_context, db, executors, feedback_release, golden_eval, model_gate
 
 PASS, FAIL = [], []
 
@@ -107,6 +108,41 @@ def test_routes_and_context():
         gc.collect()
 
 
+def test_agent_fallback():
+    check("可用 DeepSeek 为默认助手", config.AGENT_MODELS[0]["model"] == "deepseek-v4-pro-fy")
+    old_models = config.AGENT_MODELS
+    old_gw = executors._gw
+    old_db = db.DB_PATH
+    broken = {"label": "失效火山端点", "provider": "ark", "model": "ep-closed"}
+    working = {"label": "MoMA · DeepSeek V4 Pro", "provider": "moma", "model": "deepseek-v4-pro-fy"}
+
+    class BrokenAdapter:
+        async def chat(self, *_args, **_kwargs):
+            raise RuntimeError("方舟接口错误 InvalidEndpoint.ClosedEndpoint: endpoint closed Request id: secret-request")
+
+    class WorkingAdapter:
+        async def chat(self, *_args, **_kwargs):
+            return {"text": '{"nodes":[],"edges":[],"run":[],"reply":"镜头可以拆分"}',
+                    "input_tokens": 3, "output_tokens": 2, "reported_model": "deepseek-v4-pro"}
+
+    with tempfile.TemporaryDirectory() as tmp:
+        db.DB_PATH = str(Path(tmp) / "agent.db")
+        db.init_db()
+        db.insert("projects", {"id": "proj_agent", "title": "助手测试", "created_at": db.now(), "updated_at": db.now()})
+        config.AGENT_MODELS = [broken, working]
+        executors._gw = lambda route: BrokenAdapter() if route["provider"] == "ark" else WorkingAdapter()
+        try:
+            result = asyncio.run(executors.run_agent("proj_agent", "镜头超过10秒怎么办", "ep-closed", False, []))
+            check("失效端点自动切换可用模型", result["fallback"] and result["model"]["model"] == working["model"])
+            check("助手回复明示实际切换", "已切换" in result["reply"] and "镜头可以拆分" in result["reply"]
+                  and "secret-request" not in result["reply"])
+        finally:
+            config.AGENT_MODELS = old_models
+            executors._gw = old_gw
+            db.DB_PATH = old_db
+            gc.collect()
+
+
 def test_feedback_release():
     old = {name: getattr(feedback_release, name) for name in ("STATE_DIR", "STATE_PATH", "PUBLISHED_PATH", "HISTORY_PATH")}
     with tempfile.TemporaryDirectory() as tmp:
@@ -137,6 +173,7 @@ if __name__ == "__main__":
     test_golden_and_models()
     test_media_contracts()
     test_routes_and_context()
+    test_agent_fallback()
     test_feedback_release()
     print(f"\n通过 {len(PASS)}/{len(PASS) + len(FAIL)}")
     sys.exit(1 if FAIL else 0)

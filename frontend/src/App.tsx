@@ -640,6 +640,10 @@ export default function App() {
     try {
       const r = await api.agent(pid, msg, agentModel || undefined, agentResearch,
         next.slice(-9, -1))  // 带上最近的对话历史（不含本条，后端会拼接）
+      if (r.fallback && r.model?.model) {
+        setAgentModel(r.model.model)
+        localStorage.setItem('jojo_agent_model', r.model.model)
+      }
       const replyText = r.research
         ? `【联网调研】${String(r.research).slice(0, 400)}\n\n${r.reply}`
         : r.reply

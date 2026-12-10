@@ -50,8 +50,8 @@ budget:
 
 # Agent 对话可选模型（前端下拉框），第一个为默认；供应商随选择一并锁定。
 agent_models:
-  - { label: MoMA · Kimi K3,                 provider: moma, model: kimi-k3 }
   - { label: MoMA · DeepSeek V4 Pro,         provider: moma, model: deepseek-v4-pro-fy }
+  - { label: MoMA · Kimi K3,                 provider: moma, model: kimi-k3 }
   - { label: 火山引擎 · DeepSeek V4 Pro,      provider: ark,  model: ep-m-20260628072122-2qpsz }
   - { label: 火山引擎 · Doubao Seed 2.1 Pro,  provider: ark,  model: doubao-seed-2-1-pro-260628 }
 
