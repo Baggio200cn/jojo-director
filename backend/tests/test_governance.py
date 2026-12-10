@@ -110,6 +110,8 @@ def test_routes_and_context():
 
 def test_agent_fallback():
     check("可用 DeepSeek 为默认助手", config.AGENT_MODELS[0]["model"] == "deepseek-v4-pro-fy")
+    check("默认配置移除已关闭火山 EP", all(item["model"] != "ep-m-20260628072122-2qpsz" for item in config.AGENT_MODELS)
+          and config.ROUTES["research"]["model"] == "doubao-seed-2-1-pro-260628")
     old_models = config.AGENT_MODELS
     old_gw = executors._gw
     old_db = db.DB_PATH

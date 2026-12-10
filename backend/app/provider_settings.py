@@ -31,11 +31,11 @@ DEFAULT_PROFILES = {
         "research": "", "embedding": "",
     },
     "ark": {
-        "script": "ep-m-20260628072122-2qpsz", "storyboard": "ep-m-20260628072122-2qpsz",
+        "script": "doubao-seed-2-1-pro-260628", "storyboard": "doubao-seed-2-1-pro-260628",
         "image": "doubao-seedream-5-0-260128", "image_edit": "doubao-seedream-5-0-260128",
         "video": "doubao-seedance-2-0-260128", "video_hd": "doubao-seedance-2-0-260128",
         "qc_vision": "doubao-seed-2-1-pro-260628", "ref_video": "doubao-seed-2-1-pro-260628",
-        "research": "ep-m-20260628072122-2qpsz", "embedding": "doubao-embedding-vision-251215",
+        "research": "doubao-seed-2-1-pro-260628", "embedding": "doubao-embedding-vision-251215",
     },
 }
 

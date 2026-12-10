@@ -37,7 +37,7 @@ routes:
   qc_vision:   { provider: moma, model: doubao-seed-2-1-pro-huoshan }
   ref_video:   { provider: moma, model: doubao-seed-2-1-pro-huoshan }
   # MoMA 尚未接通 Responses/web_search；需要调研时须显式保留火山能力位，不做静默切换。
-  research:    { provider: ark, model: ep-m-20260628072122-2qpsz }
+  research:    { provider: ark, model: doubao-seed-2-1-pro-260628 }
   # 当前 MoMA 模型目录未发现既有视觉 Embedding；迁移缺口未补齐前显式使用火山。
   embedding:   { provider: ark, model: doubao-embedding-vision-251215,
                  endpoint: embeddings/multimodal, multimodal: true }
@@ -52,7 +52,6 @@ budget:
 agent_models:
   - { label: MoMA · DeepSeek V4 Pro,         provider: moma, model: deepseek-v4-pro-fy }
   - { label: MoMA · Kimi K3,                 provider: moma, model: kimi-k3 }
-  - { label: 火山引擎 · DeepSeek V4 Pro,      provider: ark,  model: ep-m-20260628072122-2qpsz }
   - { label: 火山引擎 · Doubao Seed 2.1 Pro,  provider: ark,  model: doubao-seed-2-1-pro-260628 }
 
 # 单价表（人民币）：报表端点据此惰性结算 estimated_cost_cny
