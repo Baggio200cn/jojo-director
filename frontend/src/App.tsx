@@ -286,6 +286,7 @@ export default function App() {
   const [rfEdges, setRfEdges] = useState<Edge[]>([])
   const [selectedId, setSelectedId] = useState('')
   const [draft, setDraft] = useState<Record<string, unknown>>({})
+  const [nodeTitle, setNodeTitle] = useState('')
   const [toast, setToast] = useState('')
   const [leftW, setLeftW] = useState(() => Number(localStorage.getItem('jojo_left_width')) || 250)
   const [rightW, setRightW] = useState(() => Number(localStorage.getItem('jojo_right_width')) || 390)
@@ -1422,6 +1423,7 @@ export default function App() {
 
   useEffect(() => {
     setDraft(selected ? { ...selected.inputs } : {})
+    setNodeTitle(selected?.title || '')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, selected?.status])
 
@@ -1455,20 +1457,24 @@ export default function App() {
     </div>
   )
 
+  const persistSelected = async () => {
+    await api.updateNode(selectedId, { inputs: draft, title: nodeTitle.trim() })
+  }
+
   const save = async () => {
-    await api.updateNode(selectedId, { inputs: draft })
+    await persistSelected()
     await syncGraph(projectRef.current)
     say('已保存')
   }
 
   const runSelf = async () => {
-    await api.updateNode(selectedId, { inputs: draft })
+    await persistSelected()
     try { await api.executeNode(selectedId) } catch (e) { say(`执行失败: ${e}`) }
     await syncGraph(projectRef.current)
   }
 
   const runChainSelected = async () => {
-    await api.updateNode(selectedId, { inputs: draft })
+    await persistSelected()
     await runChain(selectedId)
   }
 
@@ -2200,6 +2206,14 @@ export default function App() {
               }</span>
             </h2>
             <div className="hint">{meta.hint}</div>
+            {(selected.type === 'image' || selected.type === 'video') && (
+              <div className="field node-rename-field">
+                <label>{t('节点名称（用于区分画布和首尾帧列表）')}</label>
+                <input type="text" maxLength={120} value={nodeTitle}
+                  placeholder={selected.type === 'video' ? '例如：镜头2B·候选关系出现' : '例如：镜头2B·首帧'}
+                  onChange={e => setNodeTitle(e.target.value)} />
+              </div>
+            )}
             {selected.type !== 'qc' &&
               (selected.outputs?.qc as { verdict?: string; qc_node_id?: string } | undefined)?.verdict === 'reject' && (
               <div className="qc-alert">
@@ -2254,9 +2268,8 @@ export default function App() {
               <button onClick={save}>保存</button>
               <button onClick={runSelf} disabled={selected.status === 'running'}>▶ 只跑本节点</button>
               <button className="primary" onClick={async () => {
-                await api.updateNode(selectedId, { inputs: draft })
                 try {
-                  await api.updateNode(selectedId, { inputs: draft })  // 先存后跑
+                  await persistSelected()  // 先存后跑
                   const r = await api.executeStep(selectedId)
                   say(`单步执行中：${r.ran_title}（本步完成后停下等你验收，还剩 ${r.remaining} 步）`)
                 } catch (e) { say(`执行失败: ${e}`) }
