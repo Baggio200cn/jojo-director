@@ -44,3 +44,8 @@ templates:
     label: 迈克尔逊光路传播
     params:
       - {key: duration, label: 时长(秒), type: number, default: 10}
+  michelson_3d:
+    label: 迈克尔逊3D虚拟仿真草稿
+    params:
+      - {key: duration, label: 时长(秒), type: number, default: 6}
+      - {key: fps, label: 帧率, type: number, default: 24}

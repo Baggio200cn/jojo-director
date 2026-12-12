@@ -60,6 +60,11 @@ export const api = {
     fd.append('file', file)
     return request('/api/projects/import/teaching-video', { method: 'POST', body: fd }).then(j)
   },
+  importLearningAsset: (file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return request('/api/projects/import/learning', { method: 'POST', body: fd }).then(j)
+  },
   confirmTeachingVideo: (pid: string, body: object) =>
     post(`/api/projects/${pid}/teaching-video/confirm`, body),
   produceTeachingVideo: (pid: string, body: object) =>

@@ -582,6 +582,27 @@ async def _run_frame_sequence(node: dict, inputs: dict) -> dict:
             "source_frames": [url for _, url in frames]}
 
 
+def _reference_video(node: dict, inputs: dict) -> str | None:
+    if str(inputs.get("engine") or "") not in ("ai_refine", "AI二次渲染"):
+        return None
+    url = str(inputs.get("reference_video_url") or "").strip()
+    ref = str(inputs.get("reference_node") or "").strip()
+    if not url and ref:
+        source = db.get("canvas_nodes", ref)
+        url = str(db.jloads(source["outputs"]).get("asset_url") or "") if source else ""
+    if not url:
+        for upstream in _upstream_nodes(node):
+            if upstream["type"] == "code_render" and upstream["status"] == "succeeded":
+                url = str(db.jloads(upstream["outputs"]).get("asset_url") or "")
+                if url:
+                    break
+    if not url:
+        raise ValueError("二次渲染缺少代码草稿：请连接已完成的 code_render 节点或填写 reference_video_url")
+    if url.startswith("/assets/"):
+        return sign_pub_url(url.split("/assets/")[-1])
+    return url
+
+
 async def _run_video(node: dict) -> dict:
     inputs = db.jloads(node["inputs"])
     if str(inputs.get("engine") or "") in ("frame_sequence", "首尾帧序列"):
@@ -628,6 +649,10 @@ async def _run_video(node: dict) -> dict:
             if card and card.get("generation_prompt_en"):
                 inputs["prompt"] = card["generation_prompt_en"]
                 break
+    reference_video = _reference_video(node, inputs)
+    if reference_video and not (inputs.get("prompt") or "").strip():
+        inputs["prompt"] = ("编辑视频：保持代码草稿的三维结构、器件位置、光路方向和动画时序不变，"
+                            "增强真实材质、金属与玻璃质感、实验室光照和空间景深；不得改变科学原理")
     if not (inputs.get("prompt") or "").strip():
         raise ValueError("缺少运镜提示词（或连接一个已分析完成的参考视频节点自动取）")
     # engine=hd 时走 video_hd 路由（可指向 bjmoma 等第二供应商）
@@ -636,18 +661,24 @@ async def _run_video(node: dict) -> dict:
     payload = {k: inputs.get(k) for k in
                ("prompt", "first_frame_url", "last_frame_url", "resolution", "duration")}
     payload["prompt"] = inputs.get("prompt")
+    if reference_video:
+        payload["reference_video_url"] = reference_video
+        payload["omni_reference_task_type"] = "edit"
     task_id = _record_task(node, "video_generation", r, payload)
     resolution = inputs.get("resolution", "480p")
     supported = r.get("resolutions")
     if supported and resolution not in supported:
         raise ValueError(f"当前视频路由 {r.get('model')} 不支持 {resolution}；可选 {supported}，请调整镜头能力路线")
+    if reference_video and gw is bjmoma:
+        raise ValueError("参考视频二次渲染当前仅支持火山 Seedance 2.5，请切换视频路由")
     _pub = gw is bjmoma   # bjmoma 图生只收公网 URL，帧走签名公链
     provider_task_id = await gw.video_create(
         r["model"], inputs["prompt"],
         first_frame_url=_resolve_frame(node, inputs, "first_frame_url", public=_pub),
         last_frame_url=_resolve_frame(node, inputs, "last_frame_url", public=_pub),
         resolution=resolution,
-        duration=int(inputs.get("duration", 5)),
+        duration=-1 if reference_video else int(inputs.get("duration", 5)),
+        reference_video_url=reference_video,
     )
     db.update("model_tasks", task_id,
               {"status": "provider_running", "provider_task_id": provider_task_id})
@@ -681,6 +712,9 @@ async def _run_video(node: dict) -> dict:
                 "output_tokens": data.get("usage", {}).get("completion_tokens", 0),
             })
             out = {"asset_id": asset_id, "asset_url": f"/assets/{filename}"}
+            if reference_video:
+                out["engine"] = "ai_refine"
+                out["source_video_url"] = reference_video
             if inputs.get("_pair_fallback_note"):
                 out["note"] = inputs["_pair_fallback_note"]
             return out
@@ -696,7 +730,7 @@ async def _run_code_render(node: dict) -> dict:
     template = inputs.get("template", "lens_focus")
     if template not in ("lens_focus", "pwm_waveform", "spectrum_recipe",
                         "block_diagram", "rotary_drill_station", "michelson_fringes",
-                        "michelson_lightpath"):
+                        "michelson_lightpath", "michelson_3d"):
         raise ValueError(f"暂不支持模板 {template}（可扩展 app/render/）")
     r = {"provider": "local", "model": f"code_render/{template}"}
     task_id = _record_task(node, "code_render", r, inputs)
@@ -745,6 +779,13 @@ async def _run_code_render(node: dict) -> dict:
         meta = await asyncio.to_thread(
             michelson_lightpath.render, str(ASSETS_DIR / filename),
             duration=float(inputs.get("duration") or 10),
+            fps=int(inputs.get("fps") or 24),
+        )
+    elif template == "michelson_3d":
+        from .render import michelson_3d
+        meta = await asyncio.to_thread(
+            michelson_3d.render, str(ASSETS_DIR / filename),
+            duration=float(inputs.get("duration") or 6),
             fps=int(inputs.get("fps") or 24),
         )
     elif template == "pwm_waveform":
@@ -1947,10 +1988,20 @@ async def run_agent(project_id: str, message: str, model: str | None = None,
         except Exception as e:
             research_note = f"联网调研失败：{str(e)[:120]}"
 
+    project = db.get("projects", project_id) or {}
+    source_manifest = db.jloads(project.get("source_manifest"))
+    source_ctx = ""
+    if source_manifest:
+        source_ctx = ("【上传素材上下文】" + json.dumps({
+            "originalName": source_manifest.get("originalName"),
+            "sourceType": source_manifest.get("sourceType"),
+            "sourceVersion": source_manifest.get("sourceVersion"),
+            "textPreview": str(source_manifest.get("textPreview") or "")[:10000],
+        }, ensure_ascii=False) + "\n\n")
     style_ctx = f"【项目美术风格锚】{proj_style}" + chr(10) + chr(10) if proj_style else ""
     cap_brief = capability_brief()
     cap_ctx = cap_brief + chr(10) + chr(10) if cap_brief else ""
-    user_content = (style_ctx + cap_ctx
+    user_content = (source_ctx + style_ctx + cap_ctx
                     + f"【画布现状】{json.dumps(canvas_ctx, ensure_ascii=False)}\n\n"
                     f"【对话历史】\n{hist_ctx}\n\n"
                     f"【用户本轮消息】{message}{research_block}")
@@ -2028,6 +2079,30 @@ async def run_agent(project_id: str, message: str, model: str | None = None,
     def _resolve(ref: str) -> str | None:
         return key2id.get(ref) or (ref if ref in existing_ids else None)
 
+    updated = 0
+    for change in plan.get("updates", []) or []:
+        nid = _resolve(str(change.get("id") or ""))
+        if not nid:
+            lint_notes.append(f"忽略无法更新的节点「{change.get('id')}」")
+            continue
+        fields = {"updated_at": db.now()}
+        if change.get("title") is not None:
+            fields["title"] = str(change["title"])
+        if isinstance(change.get("inputs"), dict):
+            fields["inputs"] = json.dumps(change["inputs"], ensure_ascii=False)
+        db.update("canvas_nodes", nid, fields)
+        updated += 1
+    deleted = 0
+    for ref in plan.get("deletes", []) or []:
+        nid = _resolve(str(ref))
+        if not nid:
+            lint_notes.append(f"忽略无法删除的节点「{ref}」")
+            continue
+        with db._conn() as conn:
+            conn.execute("DELETE FROM canvas_edges WHERE source_node_id=? OR target_node_id=?", (nid, nid))
+            conn.execute("DELETE FROM canvas_nodes WHERE id=?", (nid,))
+        deleted += 1
+
     edge_pairs: list[tuple[str, str]] = []
     for e in plan.get("edges", []):
         if len(e) == 2:
@@ -2095,7 +2170,7 @@ async def run_agent(project_id: str, message: str, model: str | None = None,
         reply = f"原选择模型暂不可用，已切换至 {actual.get('label', r['model']) if actual else r['model']}。\n\n" + reply
     if lint_notes:
         reply += "\n（系统校验：" + "；".join(lint_notes[:5]) + "）"
-    return {"reply": reply, "created": created, "ran": ran,
+    return {"reply": reply, "created": created, "updated": updated, "deleted": deleted, "ran": ran,
             "created_ids": [nid for nid, _, _, _ in created_meta],
             "research": research_note,
             "model": {"provider": r["provider"], "model": r["model"],

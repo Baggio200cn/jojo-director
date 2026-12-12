@@ -87,7 +87,8 @@ const TYPE_META: Record<string, { label: string; icon: string; hint: string; fie
     hint: '连接上游图像节点后，其成果自动作为首帧；生成约需 1-3 分钟',
     fields: [
       { key: 'prompt', label: '运镜 / 动作提示词', kind: 'textarea', placeholder: '例：Slow push-in shot, camera moves closer to the bottle cap' },
-      { key: 'engine', label: '制作引擎', kind: 'select', options: ['AI生成', '首尾帧序列'] },
+      { key: 'engine', label: '制作引擎', kind: 'select', options: ['AI生成', 'AI二次渲染', '首尾帧序列'] },
+      { key: 'reference_video_url', label: '代码草稿 URL（AI二次渲染专用；留空自动取上游 code_render）', kind: 'text', placeholder: '/assets/xxx.mp4' },
       { key: 'resolution', label: '分辨率（正式成片用 1080p）', kind: 'select', options: ['480p', '720p', '1080p'] },
       { key: 'duration', label: '时长（秒；Seedance 2.5 支持 4–30 秒）', kind: 'select', options: ['3', '5', '10', '15', '30'] },
       { key: 'skip_pair_check', label: '跳过首尾帧配对预检（已人工确认两帧可用时选"是"）', kind: 'select', options: ['否', '是'] },
@@ -97,7 +98,7 @@ const TYPE_META: Record<string, { label: string; icon: string; hint: string; fie
     label: '代码渲染', icon: '⚙',
     hint: '严格几何/波形动画：每帧按公式计算、内置物理断言，本地渲染零费用。适合原理演示镜头',
     fields: [
-      { key: 'template', label: '模板', kind: 'select', options: ['lens_focus', 'pwm_waveform', 'spectrum_recipe', 'block_diagram', 'rotary_drill_station', 'michelson_fringes', 'michelson_lightpath'] },
+      { key: 'template', label: '模板', kind: 'select', options: ['lens_focus', 'pwm_waveform', 'spectrum_recipe', 'block_diagram', 'rotary_drill_station', 'michelson_fringes', 'michelson_lightpath', 'michelson_3d'] },
     ],
   },
   compose: {
@@ -181,6 +182,10 @@ const CR_FIELDS: Record<string, Field[]> = {
     { key: 'phase', label: '演示段（cycle=四步循环 / interlock=安全联锁）', kind: 'select', options: ['cycle', 'interlock'] },
     { key: 'duration', label: '时长（秒）', kind: 'number' },
   ],
+  michelson_3d: [
+    { key: 'duration', label: '时长（秒）', kind: 'number' },
+    { key: 'fps', label: '帧率', kind: 'number' },
+  ],
 }
 const CR_DEFAULTS: Record<string, object> = {
   lens_focus: { template: 'lens_focus', focal_length: 2.2, num_rays: 7, duration: 6 },
@@ -189,6 +194,7 @@ const CR_DEFAULTS: Record<string, object> = {
   block_diagram: { template: 'block_diagram', duration: 12 },
   rotary_drill_station: { template: 'rotary_drill_station', phase: 'cycle', duration: 18 },
   michelson_fringes: { template: 'michelson_fringes', mode: 'expand', d_um: 20, delta_um: 1.5, duration: 10 },
+  michelson_3d: { template: 'michelson_3d', duration: 6, fps: 24 },
 }
 
 function excerpt(v: unknown, n = 60): string {
@@ -312,6 +318,7 @@ export default function App() {
   const [homeBusy, setHomeBusy] = useState(false)
   const [yukeImportBusy, setYukeImportBusy] = useState(false)
   const [teachingImportBusy, setTeachingImportBusy] = useState(false)
+  const [learningImportBusy, setLearningImportBusy] = useState(false)
   const [teachingConfirmBusy, setTeachingConfirmBusy] = useState(false)
   const [productionBusy, setProductionBusy] = useState(false)
   const [revisionScene, setRevisionScene] = useState<Record<string, unknown> | null>(null)
@@ -385,6 +392,7 @@ export default function App() {
   const folderUploadRef = useRef<HTMLInputElement>(null)
   const yukeFileRef = useRef<HTMLInputElement>(null)
   const teachingFileRef = useRef<HTMLInputElement>(null)
+  const learningFileRef = useRef<HTMLInputElement>(null)
   const bnodesRef = useRef(bnodes)
   bnodesRef.current = bnodes
   const rfEdgesRef = useRef(rfEdges)
@@ -662,6 +670,8 @@ export default function App() {
       } else if (r.created > 0) focusAll()
       const parts = []
       if (r.created > 0) parts.push(`新建 ${r.created} 个节点（画布已对准）`)
+      if (r.updated > 0) parts.push(`更新 ${r.updated} 个节点`)
+      if (r.deleted > 0) parts.push(`删除 ${r.deleted} 个节点`)
       if (r.ran > 0) parts.push(`已开始执行 ${r.ran} 个，结果稍后显示在节点上`)
       say(parts.length ? parts.join('，') : 'Agent 已回复')
     } catch (e) {
@@ -723,6 +733,24 @@ export default function App() {
     } finally {
       setTeachingImportBusy(false)
       if (teachingFileRef.current) teachingFileRef.current.value = ''
+    }
+  }
+
+  const importLearningAsset = async (file: File) => {
+    if (learningImportBusy) return
+    setLearningImportBusy(true)
+    setHomeErr('')
+    try {
+      const r = await api.importLearningAsset(file)
+      setProjects(await api.listProjects())
+      await switchProject(r.project_id)
+      setView('canvas')
+      say(r.ocrRequired ? '素材已接收；扫描型 PDF 需要 OCR，仍可先与助手规划' : '素材已进入画布，请告诉助手你的教学目标；尚未发起付费生成')
+    } catch (e) {
+      setHomeErr(`学习素材导入失败：${e}`)
+    } finally {
+      setLearningImportBusy(false)
+      if (learningFileRef.current) learningFileRef.current.value = ''
     }
   }
 
@@ -1639,9 +1667,20 @@ export default function App() {
             <button disabled={teachingImportBusy} onClick={() => teachingFileRef.current?.click()}>
               {teachingImportBusy ? t('审核中…') : t('导入教学视频包')}
             </button>
+            <input ref={learningFileRef} type="file" hidden
+              accept=".mp4,.mov,.webm,.png,.jpg,.jpeg,.webp,.txt,.md,.csv,.docx,.pdf"
+              onChange={e => { const f = e.target.files?.[0]; if (f) void importLearningAsset(f) }} />
+            <button disabled={learningImportBusy} onClick={() => learningFileRef.current?.click()}>
+              {learningImportBusy ? t('读取中…') : t('上传学习素材')}
+            </button>
             <button className="send" disabled={homeBusy || !homeInput.trim()} onClick={submitHome}>
               {homeBusy ? t('规划中…') : t('↑ 开工')}
             </button>
+          </div>
+          <div className="import-guides">
+            <span><b>驭课 ZIP</b>：现成分镜与首尾帧，直接上画布</span>
+            <span><b>教学视频包</b>：完整教学任务与证据，先审核再生产</span>
+            <span><b>学习素材</b>：图片、视频、TXT、MD、Word、PDF；与助手形成计划，先做2D/3D代码草稿，确认后再二次渲染</span>
           </div>
         </div>
         {homeErr && <div className="home-err">{homeErr}</div>}

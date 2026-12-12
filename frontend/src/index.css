@@ -1170,3 +1170,7 @@ body { background: var(--jojo-paper); color: var(--jojo-ink); }
 
 .node-rename-field { padding: 10px; border: 1px solid var(--jojo-line); border-radius: 8px; background: #F5FAF8; }
 .node-rename-field input { font-weight: 600; }
+
+.import-guides { display: grid; gap: 6px; padding: 12px 18px 16px; border-top: 1px solid var(--jojo-line); color: #66635D; font-size: 11px; line-height: 1.65; }
+.import-guides span { display: block; }
+.import-guides b { color: #252521; font-weight: 600; }

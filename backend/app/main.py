@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import (asset_ingest, auth, community, course_context, db, document_library, document_text, embeddings, executors,
-               feedback_release, golden_eval, ingestion_review, provider_settings, repository, screenshots,
+               feedback_release, golden_eval, ingestion_review, learning_import, provider_settings, repository, screenshots,
                teaching_video_confirm, teaching_video_import, teaching_video_produce, training_library, yuke_import)
 from .config import ASSETS_DIR
 from .error_guidance import with_error_guidance
@@ -340,6 +340,15 @@ async def import_yuke_package(file: UploadFile = File(...)):
     try:
         package = yuke_import.read_package(content)
         return yuke_import.create_project(package)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/projects/import/learning")
+async def import_learning_asset(file: UploadFile = File(...)):
+    content = await file.read(learning_import.MAX_FILE_BYTES + 1)
+    try:
+        return learning_import.create_project(file.filename or "learning-asset", content)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 

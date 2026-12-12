@@ -26,13 +26,18 @@ def canonical_model(model: str) -> str:
 
 
 def video_prompt(model: str, prompt: str, resolution: str, duration: int,
-                 first_frame_url: str | None, ratio: str = "16:9") -> str:
+                 first_frame_url: str | None, ratio: str = "16:9",
+                 reference_video_url: str | None = None) -> str:
     canonical = canonical_model(model)
     profile = VIDEO_PROFILES.get(canonical)
     if not profile:
         raise ValueError(f"未登记视频模型能力档案：{canonical}；请先完成模型准入")
     if resolution not in profile.resolutions:
         raise ValueError(f"{canonical} 不支持 {resolution}；可选 {profile.resolutions}")
+    if reference_video_url:
+        if not canonical.startswith("doubao-seedance-2-5"):
+            raise ValueError("参考视频二次渲染当前仅支持 Seedance 2.5 系列")
+        return f"{prompt} --ratio adaptive --duration -1"
     if not profile.min_duration <= duration <= profile.max_duration:
         raise ValueError(f"{canonical} 视频时长须在 {profile.min_duration}–{profile.max_duration} 秒范围内")
     if first_frame_url and not profile.frame_pairs:
