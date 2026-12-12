@@ -6,3 +6,4 @@ pyyaml
 python-multipart
 faster-whisper
 matplotlib
+pypdf

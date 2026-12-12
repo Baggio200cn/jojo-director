@@ -15,6 +15,7 @@ import yaml
 
 from . import db
 from .config import ASSETS_DIR, QC, QC_RULES_DIR, route
+from .error_guidance import classify_error, error_guidance
 from .gateway.ark import ArkAdapter
 from .gateway.bjmoma import BjmomaAdapter, sign_pub_url
 
@@ -22,9 +23,17 @@ ark = ArkAdapter()
 bjmoma = BjmomaAdapter()
 
 
+def _gw(r: dict):
+    provider = r.get("provider")
+    if provider == "ark":
+        return ark
+    if provider in ("moma", "bjmoma"):
+        return bjmoma
+    raise RuntimeError(f"不支持的模型供应商: {provider}")
+
+
 def _video_gw(r: dict):
-    """按 providers.yaml 的 provider 字段分发视频网关（默认方舟）。"""
-    return bjmoma if r.get("provider") == "bjmoma" else ark
+    return _gw(r)
 
 # ── 提示词外置：backend/prompts/*.md，改文件即生效（mtime 热加载） ──
 from .config import BACKEND_DIR
@@ -43,8 +52,8 @@ def load_prompt(name: str) -> str:
 
 
 TIME_WORDS = ("依次", "逐渐", "逐段", "闪烁", "流动", "浮现", "变化", "残影",
-              "渐变", "切换", "先后", "动态", "过程", "闪现", "蒙太奇",
-              "摆动", "同步", "加速", "自动", "回流", "随人物", "随着")
+              "渐变", "切换", "先后", "随后", "次序", "顺序", "口播", "口令", "停顿", "表述",
+              "动态", "过程", "闪现", "蒙太奇", "摆动", "同步", "加速", "自动", "回流", "随人物", "随着")
 
 
 def _normalize_shots(sb: dict) -> list[str]:
@@ -225,7 +234,7 @@ async def _coach(tgt_in: dict, fails: list, is_pair: bool) -> str:
            "edit_delta": tgt_in.get("edit_delta") or "",
            "prompt": tgt_in.get("prompt") or "",
            "fails": [{"id": x.get("id"), "evidence": x.get("evidence")} for x in fails[:6]]}
-    data, _ = await _chat_json(r["model"], [
+    data, _ = await _chat_json(r, [
         {"role": "system", "content": load_prompt("coach_system")},
         {"role": "user", "content": json.dumps(ctx, ensure_ascii=False)},
     ])
@@ -256,13 +265,15 @@ async def execute_node(node_id: str) -> None:
         })
     except Exception as e:
         msg = str(e).strip() or repr(e)  # httpx 超时类异常 str() 可能为空
-        infra_kw = ("网络异常", "Timeout", "Connect", "Overloaded", "overloaded",
-                    "下载失败", "503", "500", "ServerBusy")
-        err_class = "infra" if any(k in msg for k in infra_kw) else "content"
+        err_class = classify_error(msg)
         # 合并而非覆盖：失败不得抹掉已有成果（如已上传的参考视频 asset_url）
         cur = db.jloads((db.get("canvas_nodes", node_id) or {}).get("outputs"))
         cur["error"] = msg
         cur["error_class"] = err_class
+        advice = error_guidance(msg, err_class)
+        cur["error_summary"] = advice["summary"]
+        cur["error_suggestions"] = advice["suggestions"]
+        cur["error_retryable"] = advice["retryable"]
         db.update("canvas_nodes", node_id, {
             "status": "failed",
             "outputs": json.dumps(cur, ensure_ascii=False),
@@ -271,7 +282,7 @@ async def execute_node(node_id: str) -> None:
         raise
 
 
-async def _chat_json(model: str, messages: list[dict],
+async def _chat_json(route_config: dict, messages: list[dict],
                      max_tokens: int = 8192) -> tuple[dict, dict]:
     """带韧性的 JSON 模式调用：空返回/非法 JSON 自动重试一次，剥 markdown 围栏。
     返回 (解析后的对象, 原始响应)。"""
@@ -283,7 +294,7 @@ async def _chat_json(model: str, messages: list[dict],
             c = msgs[-1]["content"]
             msgs[-1]["content"] = (c + [{"type": "text", "text": note}]
                                    if isinstance(c, list) else f"{c}\n\n{note}")
-        resp = await ark.chat(model, msgs, json_mode=True, max_tokens=max_tokens)
+        resp = await _gw(route_config).chat(route_config["model"], msgs, json_mode=True, max_tokens=max_tokens)
         text = (resp.get("text") or "").strip()
         if text.startswith("```"):
             text = text.split("```")[1]
@@ -314,13 +325,14 @@ async def _run_script(node: dict) -> dict:
     r = route("script")
     payload = {"goal": inputs.get("goal", ""), "duration": inputs.get("duration", 90)}
     task_id = _record_task(node, "text_generation", r, payload)
-    data, resp = await _chat_json(r["model"], [
+    data, resp = await _chat_json(r, [
         {"role": "system", "content": load_prompt("script_system")},
         {"role": "user", "content": f"知识点：{payload['goal']}\n目标总时长：约 {payload['duration']} 秒"},
     ])
     db.update("model_tasks", task_id, {
         "status": "succeeded", "finished_at": db.now(),
         "input_tokens": resp["input_tokens"], "output_tokens": resp["output_tokens"],
+        "reported_model": resp.get("reported_model"),
         "response_payload": json.dumps({"text": resp["text"]}, ensure_ascii=False),
     })
     return {"script": data}
@@ -350,14 +362,14 @@ async def _run_storyboard(node: dict) -> dict:
     user_msg = (json.dumps(script, ensure_ascii=False)
                 + (chr(10) + "【项目美术风格锚】" + style + "——所有 first_frame_prompt 必须显式包含此风格描述" if style else "")
                 + constraint)
-    data, resp = await _chat_json(r["model"], [
+    data, resp = await _chat_json(r, [
         {"role": "system", "content": load_prompt("storyboard_system")},
         {"role": "user", "content": user_msg},
     ])
     # 镜头数校验：不符则带着纠错说明重试一次（架构级保障，不指望模型一次听话）
     if want_n and len((data or {}).get("shots", [])) != want_n:
         got = len((data or {}).get("shots", []))
-        data, resp = await _chat_json(r["model"], [
+        data, resp = await _chat_json(r, [
             {"role": "system", "content": load_prompt("storyboard_system")},
             {"role": "user", "content": user_msg
              + chr(10) + f"【纠错】上次你生成了 {got} 个镜头，不符合要求，必须恰好 {want_n} 个。"},
@@ -365,6 +377,7 @@ async def _run_storyboard(node: dict) -> dict:
     db.update("model_tasks", task_id, {
         "status": "succeeded", "finished_at": db.now(),
         "input_tokens": resp["input_tokens"], "output_tokens": resp["output_tokens"],
+        "reported_model": resp.get("reported_model"),
         "response_payload": json.dumps({"text": resp["text"]}, ensure_ascii=False),
     })
     notes = _normalize_shots(data) + _lint_prompts(data) + _route_shots(data)
@@ -394,7 +407,7 @@ async def _run_image(node: dict) -> dict:
         ref = (db.jloads(rn["outputs"]).get("asset_url") or "") if rn else ""
         if not ref:
             raise ValueError("参考帧节点还没有成品图——请先把首帧跑成功再跑本节点")
-    # R1/R2 锚定直用：参考帧（真实关键帧）直接作为本节点成品，零生成费、零幻觉
+    # 参考帧直用：真实关键帧或制作包已审核帧直接作为本节点成品，零生成费
     if str(inputs.get("use_ref_as_output") or "") in ("是", "1", "true") and ref:
         src_p = ASSETS_DIR / ref.split("/assets/")[-1]
         if not src_p.exists():
@@ -407,7 +420,7 @@ async def _run_image(node: dict) -> dict:
                              "node_id": node["id"], "kind": "image",
                              "filename": fn, "created_at": db.now()})
         return {"asset_id": aid, "asset_url": f"/assets/{fn}",
-                "engine": "ref_anchor", "note": "真实参考帧直用（零成本锚定）"}
+                "engine": "ref_anchor", "note": "参考帧直用（零生成成本）"}
     delta = (inputs.get("edit_delta") or "").strip()
     delta_note = ""
     if delta and not ref:
@@ -459,14 +472,14 @@ async def _run_image(node: dict) -> dict:
     filename = ""
     precheck_note = ""
     for attempt in range(max_attempts):
-        resp = await ark.image(r["model"], prompt, size, ref_images=refs)
+        resp = await _gw(r).image(r["model"], prompt, size, ref_images=refs)
         total_tokens += resp["output_tokens"]
         asset_id = db.new_id("asset")
         filename = f"{asset_id}.jpg"
-        await ark.download(resp["url"], str(ASSETS_DIR / filename))
+        await _gw(r).download(resp["url"], str(ASSETS_DIR / filename))
         if not precheck_on:
             break
-        pr, _ = await _chat_json(rqc["model"], [
+        pr, _ = await _chat_json(rqc, [
             {"role": "system", "content":
                 load_prompt("edit_precheck_system")},
             {"role": "user", "content": [
@@ -483,13 +496,14 @@ async def _run_image(node: dict) -> dict:
         (ASSETS_DIR / filename).unlink(missing_ok=True)
         if attempt + 1 >= max_attempts:
             filename = f"{asset_id}.jpg"  # 重试耗尽：重新落盘末次结果
-            await ark.download(resp["url"], str(ASSETS_DIR / filename))
+            await _gw(r).download(resp["url"], str(ASSETS_DIR / filename))
     db.insert("assets", {
         "id": filename[:-4], "project_id": node["project_id"], "node_id": node["id"],
         "kind": "image", "filename": filename, "created_at": db.now(),
     })
     db.update("model_tasks", task_id, {
         "status": "succeeded", "finished_at": db.now(),
+        "reported_model": resp.get("reported_model"),
         "output_tokens": total_tokens,
     })
     out = {"asset_id": filename[:-4], "asset_url": f"/assets/{filename}"}
@@ -502,8 +516,97 @@ async def _run_image(node: dict) -> dict:
 
 
 
+def _frame_sequence_path(node: dict, inputs: dict, key: str) -> tuple[str, str]:
+    url = str(inputs.get(f"{key}_url") or "").strip()
+    ref = str(inputs.get(f"{key}_node") or "").strip()
+    if ref:
+        frame_node = db.get("canvas_nodes", ref)
+        if not frame_node or frame_node["status"] != "succeeded":
+            raise ValueError(f"帧关卡：{key} 引用的帧节点尚未生成")
+        outputs = db.jloads(frame_node["outputs"])
+        if (outputs.get("qc") or {}).get("verdict") == "reject":
+            raise ValueError("帧关卡：引用的帧被质检判不合格，请先修复或人工放行")
+        url = str(outputs.get("asset_url") or "")
+    if not url.startswith("/assets/"):
+        raise ValueError(f"首尾帧序列需要本地 {key} 图片")
+    path = ASSETS_DIR / url.split("/assets/")[-1]
+    if not path.is_file():
+        raise ValueError(f"首尾帧序列图片不存在：{url}")
+    return str(path), url
+
+
+async def _run_frame_sequence(node: dict, inputs: dict) -> dict:
+    frames = [_frame_sequence_path(node, inputs, "first_frame")]
+    middle_url = str(inputs.get("middle_frame_url") or "").strip()
+    if middle_url or inputs.get("middle_frame_node"):
+        frames.append(_frame_sequence_path(node, inputs, "middle_frame"))
+    frames.append(_frame_sequence_path(node, inputs, "last_frame"))
+    durations = [3.0, 7.5] if len(frames) == 2 else [2.5, 3.5, 5.0]
+    asset_id = db.new_id("asset")
+    filename = f"{asset_id}.mp4"
+    output = ASSETS_DIR / filename
+    task_id = _record_task(node, "frame_sequence", {"provider": "local", "model": "ffmpeg/frame_sequence"},
+                           {"frames": [url for _, url in frames], "duration": 10})
+
+    def render() -> None:
+        args = ["ffmpeg", "-y"]
+        for (path, _), duration in zip(frames, durations):
+            args += ["-loop", "1", "-t", str(duration), "-i", path]
+        filters = []
+        for index, duration in enumerate(durations):
+            filters.append(f"[{index}:v]scale=1280:720:force_original_aspect_ratio=increase,"
+                           f"crop=1280:720,setsar=1,fps=24,format=yuv420p[v{index}]")
+        previous = "v0"
+        for index in range(1, len(frames)):
+            offset = sum(durations[:index]) - 0.5 * index
+            current = f"x{index}"
+            filters.append(f"[{previous}][v{index}]xfade=transition=fade:duration=0.5:"
+                           f"offset={offset:.3f}[{current}]")
+            previous = current
+        args += ["-filter_complex", ";".join(filters), "-map", f"[{previous}]",
+                 "-t", "10", "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+                 "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(output)]
+        result = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if result.returncode != 0:
+            raise RuntimeError("首尾帧序列渲染失败：" + result.stderr[-400:])
+
+    await asyncio.to_thread(render)
+    db.insert("assets", {"id": asset_id, "project_id": node["project_id"], "node_id": node["id"],
+                         "kind": "video", "filename": filename,
+                         "meta": json.dumps({"resolution": "1280x720", "duration": 10,
+                                             "sourceFrames": [url for _, url in frames]}),
+                         "created_at": db.now()})
+    db.update("model_tasks", task_id, {"status": "succeeded", "finished_at": db.now()})
+    return {"asset_id": asset_id, "asset_url": f"/assets/{filename}",
+            "engine": "frame_sequence", "duration": 10, "resolution": "1280x720",
+            "source_frames": [url for _, url in frames]}
+
+
+def _reference_video(node: dict, inputs: dict) -> str | None:
+    if str(inputs.get("engine") or "") not in ("ai_refine", "AI二次渲染"):
+        return None
+    url = str(inputs.get("reference_video_url") or "").strip()
+    ref = str(inputs.get("reference_node") or "").strip()
+    if not url and ref:
+        source = db.get("canvas_nodes", ref)
+        url = str(db.jloads(source["outputs"]).get("asset_url") or "") if source else ""
+    if not url:
+        for upstream in _upstream_nodes(node):
+            if upstream["type"] == "code_render" and upstream["status"] == "succeeded":
+                url = str(db.jloads(upstream["outputs"]).get("asset_url") or "")
+                if url:
+                    break
+    if not url:
+        raise ValueError("二次渲染缺少代码草稿：请连接已完成的 code_render 节点或填写 reference_video_url")
+    if url.startswith("/assets/"):
+        return sign_pub_url(url.split("/assets/")[-1])
+    return url
+
+
 async def _run_video(node: dict) -> dict:
     inputs = db.jloads(node["inputs"])
+    if str(inputs.get("engine") or "") in ("frame_sequence", "首尾帧序列"):
+        return await _run_frame_sequence(node, inputs)
     # ── 首尾帧配对预检：两帧不属于同一世界就拒跑，省下注定失败的生成费 ──
     first_ref = str(inputs.get("first_frame_node") or "").strip()
     last_ref = str(inputs.get("last_frame_node") or "").strip()
@@ -524,7 +627,7 @@ async def _run_video(node: dict) -> dict:
                 _delta_note = (f"图1=首帧，图2=尾帧。尾帧的既定编辑指令如下——凡属该指令要求的变化"
                                f"（含亮度/颜色/状态/新增元素）都是刻意的，一律不算不一致：{_delta}"
                                ) if _delta else "图1=首帧，图2=尾帧。"
-                pr, _ = await _chat_json(rqc["model"], [
+                pr, _ = await _chat_json(rqc, [
                     {"role": "system", "content": load_prompt("pair_check_system")},
                     {"role": "user", "content": [
                         {"type": "text", "text": _delta_note},
@@ -546,6 +649,10 @@ async def _run_video(node: dict) -> dict:
             if card and card.get("generation_prompt_en"):
                 inputs["prompt"] = card["generation_prompt_en"]
                 break
+    reference_video = _reference_video(node, inputs)
+    if reference_video and not (inputs.get("prompt") or "").strip():
+        inputs["prompt"] = ("编辑视频：保持代码草稿的三维结构、器件位置、光路方向和动画时序不变，"
+                            "增强真实材质、金属与玻璃质感、实验室光照和空间景深；不得改变科学原理")
     if not (inputs.get("prompt") or "").strip():
         raise ValueError("缺少运镜提示词（或连接一个已分析完成的参考视频节点自动取）")
     # engine=hd 时走 video_hd 路由（可指向 bjmoma 等第二供应商）
@@ -554,18 +661,24 @@ async def _run_video(node: dict) -> dict:
     payload = {k: inputs.get(k) for k in
                ("prompt", "first_frame_url", "last_frame_url", "resolution", "duration")}
     payload["prompt"] = inputs.get("prompt")
+    if reference_video:
+        payload["reference_video_url"] = reference_video
+        payload["omni_reference_task_type"] = "edit"
     task_id = _record_task(node, "video_generation", r, payload)
     resolution = inputs.get("resolution", "480p")
     supported = r.get("resolutions")
     if supported and resolution not in supported:
-        resolution = supported[-1]  # 超出模型能力时降到最高支持档
+        raise ValueError(f"当前视频路由 {r.get('model')} 不支持 {resolution}；可选 {supported}，请调整镜头能力路线")
+    if reference_video and gw is bjmoma:
+        raise ValueError("参考视频二次渲染当前仅支持火山 Seedance 2.5，请切换视频路由")
     _pub = gw is bjmoma   # bjmoma 图生只收公网 URL，帧走签名公链
     provider_task_id = await gw.video_create(
         r["model"], inputs["prompt"],
         first_frame_url=_resolve_frame(node, inputs, "first_frame_url", public=_pub),
         last_frame_url=_resolve_frame(node, inputs, "last_frame_url", public=_pub),
         resolution=resolution,
-        duration=int(inputs.get("duration", 5)),
+        duration=-1 if reference_video else int(inputs.get("duration", 5)),
+        reference_video_url=reference_video,
     )
     db.update("model_tasks", task_id,
               {"status": "provider_running", "provider_task_id": provider_task_id})
@@ -599,6 +712,9 @@ async def _run_video(node: dict) -> dict:
                 "output_tokens": data.get("usage", {}).get("completion_tokens", 0),
             })
             out = {"asset_id": asset_id, "asset_url": f"/assets/{filename}"}
+            if reference_video:
+                out["engine"] = "ai_refine"
+                out["source_video_url"] = reference_video
             if inputs.get("_pair_fallback_note"):
                 out["note"] = inputs["_pair_fallback_note"]
             return out
@@ -614,7 +730,7 @@ async def _run_code_render(node: dict) -> dict:
     template = inputs.get("template", "lens_focus")
     if template not in ("lens_focus", "pwm_waveform", "spectrum_recipe",
                         "block_diagram", "rotary_drill_station", "michelson_fringes",
-                        "michelson_lightpath"):
+                        "michelson_lightpath", "michelson_3d"):
         raise ValueError(f"暂不支持模板 {template}（可扩展 app/render/）")
     r = {"provider": "local", "model": f"code_render/{template}"}
     task_id = _record_task(node, "code_render", r, inputs)
@@ -663,6 +779,13 @@ async def _run_code_render(node: dict) -> dict:
         meta = await asyncio.to_thread(
             michelson_lightpath.render, str(ASSETS_DIR / filename),
             duration=float(inputs.get("duration") or 10),
+            fps=int(inputs.get("fps") or 24),
+        )
+    elif template == "michelson_3d":
+        from .render import michelson_3d
+        meta = await asyncio.to_thread(
+            michelson_3d.render, str(ASSETS_DIR / filename),
+            duration=float(inputs.get("duration") or 6),
             fps=int(inputs.get("fps") or 24),
         )
     elif template == "pwm_waveform":
@@ -721,8 +844,56 @@ def _has_audio(path: str) -> bool:
     return "audio" in r.stdout
 
 
-def _build_srt(script: dict, total: float | None = None) -> str:
-    """单一字幕轨：解说按成片实际时长缩放对齐，逐句切分（每条≤22字），永不重叠。"""
+def _media_duration(path: str) -> float:
+    result = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                             "-of", "csv=p=0", path], capture_output=True, text=True,
+                            encoding="utf-8", errors="replace")
+    try:
+        return float(result.stdout.strip())
+    except ValueError:
+        return 0.0
+
+
+def _voice_plan(node: dict, videos: list[str], video_shots: list[int],
+                asset_id: str, shot_duration: float = 0) -> tuple[str, dict[int, float]]:
+    numbered: dict[int, str] = {}
+    for candidate in db.query("canvas_nodes", "project_id=? AND type='tts' AND status='succeeded'",
+                              (node["project_id"],)):
+        shot = _shot_index_of(candidate)
+        url = db.jloads(candidate["outputs"]).get("asset_url", "")
+        if shot and url:
+            numbered[shot] = str(ASSETS_DIR / url.split("/assets/")[-1])
+    if not video_shots or any(shot not in numbered for shot in video_shots):
+        return "", {}
+    durations: dict[int, float] = {}
+    args = ["ffmpeg", "-y"]
+    filters = []
+    for index, (shot, video) in enumerate(zip(video_shots, videos)):
+        video_duration = shot_duration or _media_duration(video)
+        voice = numbered[shot]
+        voice_duration = _media_duration(voice)
+        if not voice_duration:
+            raise ValueError(f"镜头{shot}配音文件无法读取")
+        if voice_duration > video_duration + 0.25:
+            raise ValueError(f"镜头{shot}配音 {voice_duration:.1f} 秒，超过画面 {video_duration:.1f} 秒，请调整语速或精简口播")
+        durations[shot] = voice_duration
+        args += ["-i", voice]
+        filters.append(f"[{index}:a]atrim=duration={video_duration:.3f},"
+                       f"apad=whole_dur={video_duration:.3f}[a{index}]")
+    filters.append("".join(f"[a{index}]" for index in range(len(videos)))
+                   + f"concat=n={len(videos)}:v=0:a=1[voice]")
+    output = str(ASSETS_DIR / f"{asset_id}_voice_timeline.m4a")
+    result = subprocess.run(args + ["-filter_complex", ";".join(filters), "-map", "[voice]",
+                                    "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", output],
+                            capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if result.returncode != 0:
+        raise RuntimeError("逐镜配音时间轴生成失败：" + result.stderr[-300:])
+    return output, durations
+
+
+def _build_srt(script: dict, total: float | None = None,
+               voice_durations: dict[int, float] | None = None) -> str:
+    """单一字幕轨：逐镜对齐；有配音时间轴时只在实际说话时段显示字幕。"""
     def ts(sec: float) -> str:
         h, m = divmod(int(sec), 3600)
         m, s = divmod(m, 60)
@@ -731,7 +902,7 @@ def _build_srt(script: dict, total: float | None = None) -> str:
     claimed = sum(float(x.get("seconds", 5)) for x in segs) or 1.0
     scale = (total / claimed) if total else 1.0
     out, idx, t = [], 1, 0.0
-    for seg in segs:
+    for seg_index, seg in enumerate(segs, start=1):
         dur = float(seg.get("seconds", 5)) * scale
         narr = str(seg.get("narration", "")).strip()
         parts = [x for x in re.split(r"(?<=[。！？；])|(?<=[，、])(?=.{12,})", narr) if x.strip()]
@@ -744,12 +915,14 @@ def _build_srt(script: dict, total: float | None = None) -> str:
         if not merged:
             t += dur
             continue
+        caption_dur = (min(dur, float(voice_durations[seg_index]) * scale)
+                       if voice_durations and seg_index in voice_durations else dur)
         w = [max(len(x), 4) for x in merged]
         ws = float(sum(w))
         tt = t
         for x, wi in zip(merged, w):
-            dt = dur * wi / ws
-            out.append(f"{idx}\n{ts(tt)} --> {ts(min(tt + dt - 0.05, t + dur))}\n{x.strip()}\n")
+            dt = caption_dur * wi / ws
+            out.append(f"{idx}\n{ts(tt)} --> {ts(min(tt + dt - 0.05, t + caption_dur))}\n{x.strip()}\n")
             idx += 1
             tt += dt
         t += dur
@@ -790,7 +963,7 @@ async def _run_compose(node: dict) -> dict:
     inputs = db.jloads(node["inputs"])
 
     ups = sorted(_upstream_nodes(node), key=clip_order_key)
-    videos, captions, qc_flags, rights_excluded = [], [], [], []
+    videos, video_shots, captions, qc_flags, rights_excluded = [], [], [], [], []
     for u in ups:
         out = db.jloads(u["outputs"])
         au = out.get("asset_url", "")
@@ -801,6 +974,8 @@ async def _run_compose(node: dict) -> dict:
                 rights_excluded.append(u.get("title") or u["id"])
                 continue
             videos.append(str(ASSETS_DIR / au.split("/assets/")[-1]))
+            order = clip_order_key(u)[0]
+            video_shots.append(order if order < (1 << 30) else len(video_shots) + 1)
             captions.append(str(db.jloads(u["inputs"]).get("caption") or "").strip())
             qc = out.get("qc", {})
             if qc.get("verdict") in ("reject", "needs_human"):
@@ -820,7 +995,8 @@ async def _run_compose(node: dict) -> dict:
 
     def _concat() -> None:
         n = len(videos)
-        with_audio = all(_has_audio(v) for v in videos)
+        with_audio = all(_has_audio(v) for v in videos) and str(inputs.get("use_original_audio") or "是") == "是"
+        shot_duration = float(inputs.get("shot_duration") or 0)
         args = ["ffmpeg", "-y"]
         for v in videos:
             args += ["-i", v]
@@ -835,8 +1011,10 @@ async def _run_compose(node: dict) -> dict:
 
         # 单一字幕轨原则：镜内不再烧字卡，全部文字统一由合成期 SRT 排布
         # 输出 1080p：低分辨率素材 lanczos 上采样
+        padding = [max(0.0, shot_duration - _media_duration(video)) for video in videos] if shot_duration else [0.0] * n
         filt = "".join(
-            f"[{i}:v]scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,"
+            f"[{i}:v]" + (f"trim=duration={shot_duration},tpad=stop_mode=clone:stop_duration={padding[i]:.3f}," if shot_duration else "")
+            + f"scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,"
             f"pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24[v{i}];"
             for i in range(n))
         if with_audio:
@@ -853,6 +1031,9 @@ async def _run_compose(node: dict) -> dict:
             raise RuntimeError(f"ffmpeg 拼接失败: {rr.stderr[-300:]}")
 
     await asyncio.to_thread(_concat)
+    voice_f, voice_durations = (_voice_plan(node, videos, video_shots, asset_id,
+                                            float(inputs.get("shot_duration") or 0))
+                                if str(inputs.get("bgm") or "舒缓垫乐") != "无" else ("", {}))
 
     # 字幕：先沿连线找脚本，找不到再查同项目任意已完成的脚本节点
     note = ""
@@ -882,7 +1063,7 @@ async def _run_compose(node: dict) -> dict:
             except ValueError:
                 _total = 0.0
             (ASSETS_DIR / srt_name).write_text(
-                _build_srt(script, _total or None), encoding="utf-8")
+                _build_srt(script, _total or None, voice_durations or None), encoding="utf-8")
             burned = f"{asset_id}_sub.mp4"
 
             def _burn() -> None:
@@ -909,6 +1090,7 @@ async def _run_compose(node: dict) -> dict:
     # BGM：合成舒缓垫乐并混入（本地 ffmpeg，零费用）
     if str(inputs.get("bgm") or "舒缓垫乐") != "无":
         def _bgm() -> None:
+            nonlocal voice_f
             probe = subprocess.run(
                 ["ffprobe", "-v", "error", "-show_entries", "format=duration",
                  "-of", "csv=p=0", str(ASSETS_DIR / filename)],
@@ -916,53 +1098,63 @@ async def _run_compose(node: dict) -> dict:
             dur = max(1.0, float(probe.stdout.strip() or 10))
             fade_out = max(0.0, dur - 3)
             bgm_f = str(ASSETS_DIR / f"{asset_id}_bgm.m4a")
-            af = ("[0][1][2][3]amix=inputs=4:duration=longest,"
-                  "tremolo=f=0.2:d=0.5,lowpass=f=1500,aecho=0.8:0.9:900:0.25,"
-                  f"volume=0.4,afade=t=in:st=0:d=2,afade=t=out:st={fade_out}:d=3[a]")
-            rr = subprocess.run(
-                ["ffmpeg", "-y",
-                 "-f", "lavfi", "-i", f"sine=frequency=220:duration={dur}",
-                 "-f", "lavfi", "-i", f"sine=frequency=261.63:duration={dur}",
-                 "-f", "lavfi", "-i", f"sine=frequency=329.63:duration={dur}",
-                 "-f", "lavfi", "-i", f"sine=frequency=110:duration={dur}",
-                 "-filter_complex", af, "-map", "[a]",
-                 "-c:a", "aac", "-b:a", "160k", bgm_f],
-                capture_output=True, text=True, encoding="utf-8", errors="replace")
+            custom_bgm = str(inputs.get("bgm_url") or "").strip()
+            if custom_bgm:
+                source = str(ASSETS_DIR / custom_bgm.split("/assets/")[-1])
+                rr = subprocess.run(
+                    ["ffmpeg", "-y", "-stream_loop", "-1", "-i", source,
+                     "-t", str(dur), "-map", "0:a:0", "-af",
+                     f"loudnorm=I=-24:TP=-3:LRA=7,afade=t=in:st=0:d=2,afade=t=out:st={fade_out}:d=3",
+                     "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", bgm_f],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace")
+            else:
+                af = ("[0][1][2][3]amix=inputs=4:duration=longest,"
+                      "tremolo=f=0.2:d=0.5,lowpass=f=1500,aecho=0.8:0.9:900:0.25,"
+                      f"volume=0.4,afade=t=in:st=0:d=2,afade=t=out:st={fade_out}:d=3[a]")
+                rr = subprocess.run(
+                    ["ffmpeg", "-y",
+                     "-f", "lavfi", "-i", f"sine=frequency=220:duration={dur}",
+                     "-f", "lavfi", "-i", f"sine=frequency=261.63:duration={dur}",
+                     "-f", "lavfi", "-i", f"sine=frequency=329.63:duration={dur}",
+                     "-f", "lavfi", "-i", f"sine=frequency=110:duration={dur}",
+                     "-filter_complex", af, "-map", "[a]",
+                     "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", bgm_f],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace")
             if rr.returncode != 0:
                 raise RuntimeError(rr.stderr[-200:])
             mixed = str(ASSETS_DIR / f"{asset_id}_mix.mp4")
             src = str(ASSETS_DIR / filename)
             # 配音主轨：项目里有已完成的配音节点则混入（配音 1.0 / 原声 0.4 / BGM 0.22）
-            voice_f = ""
-            for n2 in db.query("canvas_nodes", "project_id=?", (node["project_id"],)):
-                if n2["type"] == "tts" and n2["status"] == "succeeded":
-                    vu = db.jloads(n2["outputs"]).get("asset_url", "")
-                    if vu:
-                        voice_f = str(ASSETS_DIR / vu.split("/assets/")[-1])
+            if not voice_f:
+                for n2 in db.query("canvas_nodes", "project_id=?", (node["project_id"],)):
+                    if n2["type"] == "tts" and n2["status"] == "succeeded":
+                        vu = db.jloads(n2["outputs"]).get("asset_url", "")
+                        if vu:
+                            voice_f = str(ASSETS_DIR / vu.split("/assets/")[-1])
             if voice_f and Path(voice_f).exists():
                 if _has_audio(src):
                     args = ["ffmpeg", "-y", "-i", src, "-i", voice_f, "-i", bgm_f,
                             "-filter_complex",
                             "[0:a][1:a][2:a]amix=inputs=3:duration=first:"
-                            "weights=0.4 1 0.22:normalize=0[a]",
+                            "weights=0.4 1 0.35:normalize=0[a]",
                             "-map", "0:v", "-map", "[a]", "-c:v", "copy",
-                            "-c:a", "aac", "-b:a", "160k", mixed]
+                            "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", mixed]
                 else:
                     args = ["ffmpeg", "-y", "-i", src, "-i", voice_f, "-i", bgm_f,
                             "-filter_complex",
                             "[1:a][2:a]amix=inputs=2:duration=longest:"
-                            "weights=1 0.22:normalize=0[a]",
+                            "weights=1 0.35:normalize=0[a]",
                             "-map", "0:v", "-map", "[a]", "-c:v", "copy",
-                            "-c:a", "aac", "-b:a", "160k", "-shortest", mixed]
+                            "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-shortest", mixed]
             elif _has_audio(src):
                 args = ["ffmpeg", "-y", "-i", src, "-i", bgm_f, "-filter_complex",
                         "[0:a][1:a]amix=inputs=2:duration=first:weights=1 0.6[a]",
                         "-map", "0:v", "-map", "[a]", "-c:v", "copy",
-                        "-c:a", "aac", "-b:a", "160k", mixed]
+                        "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", mixed]
             else:
                 args = ["ffmpeg", "-y", "-i", src, "-i", bgm_f,
                         "-map", "0:v", "-map", "1:a", "-c:v", "copy",
-                        "-c:a", "aac", "-b:a", "160k", "-shortest", mixed]
+                        "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-shortest", mixed]
             rr = subprocess.run(args, capture_output=True, text=True,
                                 encoding="utf-8", errors="replace")
             if rr.returncode != 0:
@@ -970,6 +1162,8 @@ async def _run_compose(node: dict) -> dict:
             Path(src).unlink()
             Path(mixed).rename(src)
             Path(bgm_f).unlink(missing_ok=True)
+            if voice_durations:
+                Path(voice_f).unlink(missing_ok=True)
             return bool(voice_f)
 
         try:
@@ -1019,12 +1213,13 @@ async def _run_ref_video(node: dict) -> dict:
     for f in frames:
         content.append({"type": "image_url",
                         "image_url": {"url": _asset_to_data_uri(f'/assets/{f}')}})
-    card, resp = await _chat_json(r["model"], [
+    card, resp = await _chat_json(r, [
         {"role": "system", "content": load_prompt("ref_video_system")},
         {"role": "user", "content": content},
     ])
     db.update("model_tasks", task_id, {
         "status": "succeeded", "finished_at": db.now(),
+        "reported_model": resp.get("reported_model"),
         "input_tokens": resp["input_tokens"], "output_tokens": resp["output_tokens"]})
     out = {"motion_card": card, "frames": [f"/assets/{f}" for f in frames]}
     if own:
@@ -1074,7 +1269,7 @@ async def _run_ref_video(node: dict) -> dict:
         for u in kf_urls:
             card_content.append({"type": "image_url",
                                  "image_url": {"url": _asset_to_data_uri(u)}})
-        seg_card, seg_resp = await _chat_json(r["model"], [
+        seg_card, seg_resp = await _chat_json(r, [
             {"role": "system", "content": load_prompt("ref_replica_system")},
             {"role": "user", "content": card_content},
         ])
@@ -1389,6 +1584,12 @@ def _load_rules(domain: str) -> list[dict]:
             rules += data.get("rules", [])
     for pack in _topic_packs(domain):      # 课题层并入（规则靠 applies_when 门控）
         rules += pack.get("rules", [])
+    published_path = QC_RULES_DIR / "_published.yaml"
+    if published_path.exists():
+        published = yaml.safe_load(published_path.read_text(encoding="utf-8")) or {}
+        domains = published.get("domains") or {}
+        for name in dict.fromkeys(["general", domain]):
+            rules += domains.get(name) or []
     return rules
 
 
@@ -1486,17 +1687,14 @@ async def _run_qc(node: dict) -> dict:
     assertions: list[str] = []
     for a in raw_asserts:
         text = str(a.get("text", "")) if isinstance(a, dict) else str(a)
-        if isinstance(a, dict):
-            if target["type"] in ("image",) and a.get("phase") == "video":
-                continue
-        else:
-            # 旧格式字符串断言无 phase 字段：含时间词且被检对象是静态图时同样跳过
-            if target["type"] in ("image",) and any(w in text for w in TIME_WORDS):
-                continue
+        if target["type"] in ("image",) and (
+                (isinstance(a, dict) and a.get("phase") == "video")
+                or any(w in text for w in TIME_WORDS)):
+            continue
         if _is_first_frame and ("最后帧" in text or "尾帧" in text or "最终" in text):
             continue
         assertions.append(text)
-    if not assertions:
+    if not raw_asserts and not assertions:
         for anc in _ancestors(node):
             sb = db.jloads(anc["outputs"]).get("storyboard")
             if sb:
@@ -1598,8 +1796,9 @@ async def _run_qc(node: dict) -> dict:
             fn = db.get("canvas_nodes", first_node_ref)
             fau = db.jloads(fn["outputs"]).get("asset_url") if fn else None
             if fau:
-                ask += ("\n\n【参考】最后一张附图是同一镜头【已确认的首帧】。被检素材是【配对尾帧】，"
-                        "请对照首帧实图逐条裁决 PAIR 规则（同一世界/变化到位/无破坏性瑕疵）。")
+                ask += ("\n\n【参考】附图按角色顺序提供：第一张是同一镜头【已确认的首帧】，"
+                        "随后一张是被检【配对尾帧】。请按这个顺序对照实图逐条裁决 PAIR 规则"
+                        "（同一世界/变化到位/无破坏性瑕疵），不得颠倒首帧与尾帧。")
         # 视频由首尾帧插值生成时，把两帧也交给裁判：便于区分"视频的错"与"帧的错"
         pair_imgs: list[str] = []
         if target["type"] == "image" and first_node_ref:
@@ -1623,16 +1822,29 @@ async def _run_qc(node: dict) -> dict:
             ask += (f"\n\n【保真对照】最后 {len(ref_frames)} 张图是参考视频的基准帧"
                     "——REF 系列规则以它们为准绳裁决")
         content: list[dict] = [{"type": "text", "text": ask}]
-        for f in frames:
-            content.append({"type": "image_url", "image_url":
-                            {"url": _asset_to_data_uri(f"/assets/{f}")}})
-        for pu in pair_imgs:
-            content.append({"type": "image_url", "image_url":
-                            {"url": _asset_to_data_uri(pu)}})
+        if target["type"] == "image" and pair_imgs:
+            for pu in pair_imgs:
+                content.append({"type": "text", "text": "【首帧】"})
+                content.append({"type": "image_url", "image_url": {"url": _asset_to_data_uri(pu)}})
+            for f in frames:
+                content.append({"type": "text", "text": "【被检尾帧】"})
+                content.append({"type": "image_url", "image_url":
+                                {"url": _asset_to_data_uri(f"/assets/{f}")}})
+        else:
+            for index, f in enumerate(frames, start=1):
+                if target["type"] == "video":
+                    content.append({"type": "text", "text": f"【视频抽帧 {index}，按时间顺序】"})
+                content.append({"type": "image_url", "image_url":
+                                {"url": _asset_to_data_uri(f"/assets/{f}")}})
+            for index, pu in enumerate(pair_imgs):
+                if target["type"] == "video":
+                    content.append({"type": "text", "text": f"【参考{'首帧' if index == 0 else '尾帧'}，不属于视频抽帧，不参与动作次序判断】"})
+                content.append({"type": "image_url", "image_url":
+                                {"url": _asset_to_data_uri(pu)}})
         for ru in ref_frames:
             content.append({"type": "image_url", "image_url":
                             {"url": _asset_to_data_uri(ru)}})
-        report, resp = await _chat_json(r["model"], [
+        report, resp = await _chat_json(r, [
             {"role": "system", "content": load_prompt("qc_judge_system")},
             {"role": "user", "content": content},
         ])
@@ -1673,6 +1885,7 @@ async def _run_qc(node: dict) -> dict:
                 suggested = ""
         db.update("model_tasks", task_id, {
             "status": "succeeded", "finished_at": db.now(),
+            "reported_model": resp.get("reported_model"),
             "input_tokens": resp["input_tokens"], "output_tokens": resp["output_tokens"]})
         outputs = {"mode": "auto", "verdict": verdict, "frames": frame_urls,
                    "results": results, "blockers": blockers, "warnings": warnings,
@@ -1682,7 +1895,8 @@ async def _run_qc(node: dict) -> dict:
                    "checklist": checklist}
     # 4) 熔断：同一被检节点连续不合格 2 次即停，给出三条出路，不再无限烧钱
     tgt_out = db.jloads(target["outputs"])
-    prev_fails = int((tgt_out.get("qc") or {}).get("fail_count") or 0)
+    prev_qc = tgt_out.get("qc")
+    prev_fails = int(prev_qc.get("fail_count") or 0) if isinstance(prev_qc, dict) else 0
     fail_count = prev_fails + 1 if outputs["verdict"] == "reject" else 0
     if outputs["verdict"] == "reject" and fail_count >= 2:
         outputs["circuit_breaker"] = True
@@ -1721,17 +1935,25 @@ async def _run_qc(node: dict) -> dict:
 
 
 
+def _agent_endpoint_error(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return any(marker in text for marker in (
+        "closedendpoint", "invalidendpoint", "authenticationerror", "api key doesn't exist",
+        "access denied", "good standing", "http401", "http403", "http429", "http500",
+        "http502", "http503", "http504", "网络异常", "网络重试耗尽", "temporarily unavailable",
+    ))
+
+
 async def run_agent(project_id: str, message: str, model: str | None = None,
                     research: bool = False,
                     history: list[dict] | None = None) -> dict:
     """Agent 对话：增量式协作搭画布。带对话历史与画布现状上下文；research=True 先联网核实事实。"""
     from .config import AGENT_MODELS
-    allowed_models = {m["model"] for m in AGENT_MODELS}
-    if model and model in allowed_models:
-        r = {"provider": "ark", "model": model}
-    else:
-        r = ({"provider": "ark", "model": AGENT_MODELS[0]["model"]}
-             if AGENT_MODELS else route("script"))
+    selected = next((m for m in AGENT_MODELS if m["model"] == model), None)
+    if selected is None and AGENT_MODELS:
+        selected = AGENT_MODELS[0]
+    r = ({"provider": selected.get("provider", "ark"), "model": selected["model"]}
+         if selected else route("script"))
 
     # ── 画布现状（增量协作的关键上下文）──
     existing = db.query("canvas_nodes", "project_id=? ORDER BY position_x", (project_id,))
@@ -1753,7 +1975,7 @@ async def run_agent(project_id: str, message: str, model: str | None = None,
     if research:
         try:
             rr = route("research")
-            facts = await ark.research(
+            facts = await _gw(rr).research(
                 rr["model"],
                 "下面是一条微课创作对话中的用户消息。若其中涉及需要联网核实的真实事件/人物/数据，"
                 "请联网调研并输出简洁事实要点（时间、对象、关键动作、数据）；"
@@ -1766,34 +1988,67 @@ async def run_agent(project_id: str, message: str, model: str | None = None,
         except Exception as e:
             research_note = f"联网调研失败：{str(e)[:120]}"
 
+    project = db.get("projects", project_id) or {}
+    source_manifest = db.jloads(project.get("source_manifest"))
+    source_ctx = ""
+    if source_manifest:
+        source_ctx = ("【上传素材上下文】" + json.dumps({
+            "originalName": source_manifest.get("originalName"),
+            "sourceType": source_manifest.get("sourceType"),
+            "sourceVersion": source_manifest.get("sourceVersion"),
+            "textPreview": str(source_manifest.get("textPreview") or "")[:10000],
+        }, ensure_ascii=False) + "\n\n")
     style_ctx = f"【项目美术风格锚】{proj_style}" + chr(10) + chr(10) if proj_style else ""
     cap_brief = capability_brief()
     cap_ctx = cap_brief + chr(10) + chr(10) if cap_brief else ""
-    user_content = (style_ctx + cap_ctx
+    user_content = (source_ctx + style_ctx + cap_ctx
                     + f"【画布现状】{json.dumps(canvas_ctx, ensure_ascii=False)}\n\n"
                     f"【对话历史】\n{hist_ctx}\n\n"
                     f"【用户本轮消息】{message}{research_block}")
 
     plan = None
-    last_err = ""
-    for attempt in range(2):  # 模型偶发输出非 JSON 时自动重试一次
-        resp = await ark.chat(r["model"], [
-            {"role": "system", "content": load_prompt("agent_system")},
-            {"role": "user", "content": user_content if attempt == 0 else
-             user_content + "\n\n（上次输出不是合法 JSON，请严格只输出 JSON 对象，不要任何其他文字）"},
-        ], json_mode=True)
-        try:
-            text = resp["text"].strip()
-            # 容错：剥掉可能的 markdown 代码块包裹
-            if text.startswith("```"):
-                text = text.split("```")[1]
-                text = text[4:] if text.startswith("json") else text
-            plan = json.loads(text)
+    resp = None
+    requested = r
+    route_errors = []
+    candidates = ([selected] if selected else []) + [item for item in AGENT_MODELS if item != selected]
+    if not candidates:
+        candidates = [r]
+    for candidate in candidates:
+        r = {"provider": candidate.get("provider", "ark"), "model": candidate["model"]}
+        route_failed = False
+        last_err = ""
+        for attempt in range(2):  # 模型偶发输出非 JSON 时自动重试一次
+            try:
+                resp = await _gw(r).chat(r["model"], [
+                    {"role": "system", "content": load_prompt("agent_system")},
+                    {"role": "user", "content": user_content if attempt == 0 else
+                     user_content + "\n\n（上次输出不是合法 JSON，请严格只输出 JSON 对象，不要任何其他文字）"},
+                ], json_mode=True)
+            except Exception as exc:
+                if not _agent_endpoint_error(exc):
+                    raise
+                route_errors.append(f"{candidate.get('label', r['model'])}: {str(exc).split(' Request id:')[0][:140]}")
+                route_failed = True
+                break
+            try:
+                text = resp["text"].strip()
+                # 容错：剥掉可能的 markdown 代码块包裹
+                if text.startswith("```"):
+                    text = text.split("```")[1]
+                    text = text[4:] if text.startswith("json") else text
+                loaded = json.loads(text)
+                if not isinstance(loaded, dict):
+                    raise ValueError("规划结果必须是 JSON 对象")
+                plan = loaded
+                break
+            except Exception as e:
+                last_err = f"{e}: {resp['text'][:100]}"
+        if plan is not None:
             break
-        except Exception as e:
-            last_err = f"{e}: {resp['text'][:100]}"
-    if plan is None:
-        raise RuntimeError(f"规划模型两次都未返回有效 JSON，请换个说法或换个模型重试。{last_err}")
+        if not route_failed:
+            route_errors.append(f"{candidate.get('label', r['model'])}: 两次未返回有效 JSON {last_err}")
+    if plan is None or resp is None:
+        raise RuntimeError("所有助手模型均暂不可用，请稍后重试。" + "；".join(route_errors[-3:]))
 
     allowed = {"tts", "enhance", "script", "storyboard", "image", "video", "code_render",
                "compose", "qc", "ref_video"}
@@ -1823,6 +2078,30 @@ async def run_agent(project_id: str, message: str, model: str | None = None,
 
     def _resolve(ref: str) -> str | None:
         return key2id.get(ref) or (ref if ref in existing_ids else None)
+
+    updated = 0
+    for change in plan.get("updates", []) or []:
+        nid = _resolve(str(change.get("id") or ""))
+        if not nid:
+            lint_notes.append(f"忽略无法更新的节点「{change.get('id')}」")
+            continue
+        fields = {"updated_at": db.now()}
+        if change.get("title") is not None:
+            fields["title"] = str(change["title"])
+        if isinstance(change.get("inputs"), dict):
+            fields["inputs"] = json.dumps(change["inputs"], ensure_ascii=False)
+        db.update("canvas_nodes", nid, fields)
+        updated += 1
+    deleted = 0
+    for ref in plan.get("deletes", []) or []:
+        nid = _resolve(str(ref))
+        if not nid:
+            lint_notes.append(f"忽略无法删除的节点「{ref}」")
+            continue
+        with db._conn() as conn:
+            conn.execute("DELETE FROM canvas_edges WHERE source_node_id=? OR target_node_id=?", (nid, nid))
+            conn.execute("DELETE FROM canvas_nodes WHERE id=?", (nid,))
+        deleted += 1
 
     edge_pairs: list[tuple[str, str]] = []
     for e in plan.get("edges", []):
@@ -1884,11 +2163,19 @@ async def run_agent(project_id: str, message: str, model: str | None = None,
             ran += 1
 
     reply = plan.get("reply", "已处理")
+    fallback = r != requested
+    actual = next((item for item in AGENT_MODELS
+                   if item.get("provider") == r["provider"] and item.get("model") == r["model"]), None)
+    if fallback:
+        reply = f"原选择模型暂不可用，已切换至 {actual.get('label', r['model']) if actual else r['model']}。\n\n" + reply
     if lint_notes:
         reply += "\n（系统校验：" + "；".join(lint_notes[:5]) + "）"
-    return {"reply": reply, "created": created, "ran": ran,
+    return {"reply": reply, "created": created, "updated": updated, "deleted": deleted, "ran": ran,
             "created_ids": [nid for nid, _, _, _ in created_meta],
             "research": research_note,
+            "model": {"provider": r["provider"], "model": r["model"],
+                      "label": actual.get("label", r["model"]) if actual else r["model"]},
+            "fallback": fallback,
             "tokens": resp["input_tokens"] + resp["output_tokens"]}
 
 

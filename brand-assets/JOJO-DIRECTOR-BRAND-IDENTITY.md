@@ -28,6 +28,14 @@ The mark intentionally contains no play triangle.
 | Verify | `#FF8A00` | Review, verification and feedback |
 | Core | `#1A1A1A` | Primary structure and typography |
 | Paper | `#FAF8F2` | Warm neutral surface |
+| Line | `#CFCBC2` | Dividers, borders and quiet separators |
+| Orbit Blue | `#1E7BC6` | Links, interactive information and secondary actions |
+
+## Typography
+
+- Latin and product UI: Inter Regular / SemiBold.
+- Chinese titles and body: Noto Sans CJK SC Regular / Bold.
+- Use Inter for the `JOJO` wordmark and Inter Regular for `DIRECTOR` and the English descriptor.
 
 ## Logo assets
 

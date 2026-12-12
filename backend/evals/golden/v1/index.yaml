@@ -1,0 +1,13 @@
+version: golden-v1
+status: initial
+caseCount: 20
+sources:
+  continuousActionPositive: 6
+  historicalNegative: 9
+  audioNegative: 1
+  harnessContract: 1
+  deterministicPositive: 4
+notes:
+  - 不新增付费生成，全部复用生产素材和本地确定性渲染。
+  - approved 表示已有明确人工确认；agent_reviewed 表示已完成抽帧复核，仍需持续教师抽检。
+  - 静态淡化序列在连续人体动作场景中永远判 reject，不得作为降级路线。
