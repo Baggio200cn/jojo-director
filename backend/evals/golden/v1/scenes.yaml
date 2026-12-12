@@ -1,0 +1,25 @@
+version: 1
+curation:
+  source: production_evidence
+  note: 正例与负例均来自真实生产素材；agent_reviewed 仍需持续接受教师复核。
+cases:
+  - {id: THU-001, title: 看云后转向镜头, expected: pass, reviewStatus: agent_reviewed, asset: /assets/asset_33f581bc0f3e.mp4, engine: seedance25_flash, minSeconds: 4.8, maxSeconds: 5.2, domain: human_action}
+  - {id: THU-002, title: 走到大树旁停止, expected: pass, reviewStatus: agent_reviewed, asset: /assets/asset_0433816dd1f4.mp4, engine: seedance25_flash, minSeconds: 4.8, maxSeconds: 5.2, domain: human_action}
+  - {id: THU-003, title: 雨中与高处双分镜, expected: pass, reviewStatus: agent_reviewed, asset: /assets/asset_ae96df29bd52.mp4, engine: seedance25_flash, minSeconds: 4.8, maxSeconds: 5.2, domain: human_action}
+  - {id: THU-004, title: 站立连续下蹲抱膝, expected: pass, reviewStatus: approved, asset: /assets/asset_1f6dc56df4d3.mp4, engine: seedance25_flash, minSeconds: 4.8, maxSeconds: 5.2, domain: human_action}
+  - {id: THU-005, title: 教师指导学生下蹲, expected: pass, reviewStatus: agent_reviewed, asset: /assets/asset_9cd3f4ca14c0.mp4, engine: seedance25_flash, minSeconds: 4.8, maxSeconds: 5.2, domain: human_action}
+  - {id: THU-006, title: 抱膝后抬头微笑, expected: pass, reviewStatus: agent_reviewed, asset: /assets/asset_745ee5a460a3.mp4, engine: seedance25_flash, minSeconds: 4.8, maxSeconds: 5.2, domain: human_action}
+  - {id: THU-101, title: 旧模型反复转头, expected: reject, reviewStatus: agent_reviewed, asset: /assets/asset_9bb225f7da96.mp4, engine: seedance_mini, minSeconds: 9.8, maxSeconds: 10.2, domain: temporal_defect}
+  - {id: THU-102, title: 旧模型树下人物变形, expected: reject, reviewStatus: agent_reviewed, asset: /assets/asset_417f7f9abfa2.mp4, engine: seedance_mini, minSeconds: 9.8, maxSeconds: 10.2, domain: temporal_defect}
+  - {id: THU-103, title: 旧模型双分镜背包漂移, expected: reject, reviewStatus: agent_reviewed, asset: /assets/asset_f7d4830d0615.mp4, engine: seedance_mini, minSeconds: 9.8, maxSeconds: 10.2, domain: temporal_defect}
+  - {id: THU-104, title: 旧模型反复下蹲, expected: reject, reviewStatus: agent_reviewed, asset: /assets/asset_6a67fc677586.mp4, engine: seedance_mini, minSeconds: 9.8, maxSeconds: 10.2, domain: temporal_defect}
+  - {id: THU-105, title: 旧模型教师肢体异常, expected: reject, reviewStatus: agent_reviewed, asset: /assets/asset_5153b8f176e1.mp4, engine: seedance_mini, minSeconds: 9.8, maxSeconds: 10.2, domain: temporal_defect}
+  - {id: THU-106, title: 旧模型教师手部异常, expected: reject, reviewStatus: agent_reviewed, asset: /assets/asset_7fb3b185b664.mp4, engine: seedance_mini, minSeconds: 9.8, maxSeconds: 10.2, domain: temporal_defect}
+  - {id: THU-201, title: 静态淡化冒充连续转头, expected: reject, reviewStatus: agent_reviewed, asset: /assets/asset_62e0925f4b66.mp4, engine: frame_sequence, forbiddenEngines: [frame_sequence], routeReason: 连续人体动作不得使用静态淡化序列, minSeconds: 9.8, maxSeconds: 10.2, domain: temporal_defect}
+  - {id: THU-202, title: 静态淡化冒充连续下蹲, expected: reject, reviewStatus: agent_reviewed, asset: /assets/asset_b94b0c3bb845.mp4, engine: frame_sequence, forbiddenEngines: [frame_sequence], routeReason: 连续人体动作不得使用静态淡化序列, minSeconds: 9.8, maxSeconds: 10.2, domain: temporal_defect}
+  - {id: AUD-001, title: BGM双重衰减近静音, expected: reject, reviewStatus: agent_reviewed, asset: /assets/asset_525701225826.mp4, engine: compose, audio: {start: 8, seconds: 2, minMeanDb: -40}, domain: audio}
+  - {id: QC-001, title: 首尾帧配对顺序契约, expected: pass, reviewStatus: approved, asset: /assets/asset_b36c7b53f776.jpg, engine: pair_order_v2, domain: harness}
+  - {id: DET-001, title: PWM占空比代码渲染, expected: pass, reviewStatus: agent_reviewed, asset: /assets/eval_pwm_waveform.mp4, engine: code_render, minSeconds: 9.8, maxSeconds: 10.2, domain: deterministic}
+  - {id: DET-002, title: 迈克尔逊干涉条纹代码渲染, expected: pass, reviewStatus: agent_reviewed, asset: /assets/eval_michelson_fringes.mp4, engine: code_render, minSeconds: 9.8, maxSeconds: 10.2, domain: deterministic}
+  - {id: DET-003, title: 迈克尔逊光路代码渲染, expected: pass, reviewStatus: agent_reviewed, asset: /assets/eval_michelson_lightpath.mp4, engine: code_render, minSeconds: 9.8, maxSeconds: 10.2, domain: deterministic}
+  - {id: DET-004, title: 教学结构框图代码渲染, expected: pass, reviewStatus: agent_reviewed, asset: /assets/eval_block_diagram.mp4, engine: code_render, minSeconds: 11.8, maxSeconds: 12.2, domain: deterministic}

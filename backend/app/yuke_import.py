@@ -1,15 +1,20 @@
 """驭课微课制作包导入：只生成可审候选，不触发模型或付费媒体任务。"""
+import hashlib
 import io
 import json
 import zipfile
+from pathlib import Path, PurePosixPath
 
 from . import db
+from .config import ASSETS_DIR
 
 FORMAT = "yuke-micro-intro/v1"
 MAX_ZIP_BYTES = 60 * 1024 * 1024
 MAX_JSON_BYTES = 8 * 1024 * 1024
 MAX_SHOTS = 50
 MAX_TOTAL_SECONDS = 900
+MAX_FRAME_BYTES = 20 * 1024 * 1024
+FRAME_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 METHODS = {"teacher", "slide", "ai", "jojo"}
 
 
@@ -41,7 +46,57 @@ def read_package(content: bytes) -> dict:
             data = json.loads(archive.read(entry).decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ValueError("交接 JSON 无法读取") from exc
-    return normalize(data)
+        package = normalize(data)
+        package["referenceFrames"] = _read_reference_frames(
+            archive, entry, data.get("referenceFrames") or [],
+            {shot["sourceShotId"] for shot in package["shots"]})
+    return package
+
+
+def _read_reference_frames(archive: zipfile.ZipFile, handoff: zipfile.ZipInfo,
+                           frames: list, shot_ids: set[int]) -> list[dict]:
+    if not isinstance(frames, list) or len(frames) > 100:
+        raise ValueError("参考帧清单无效")
+    names = {info.filename for info in archive.infolist() if not info.is_dir()}
+    handoff_path = PurePosixPath(handoff.filename)
+    package_root = handoff_path.parent.parent if handoff_path.parent.name == "JOJO交接" else handoff_path.parent
+    normalized = []
+    seen = set()
+    for index, frame in enumerate(frames, start=1):
+        if not isinstance(frame, dict):
+            raise ValueError(f"参考帧 {index} 格式无效")
+        shot = frame.get("shot")
+        edge = frame.get("edge")
+        if not isinstance(shot, int) or shot not in shot_ids or edge not in ("首帧", "尾帧"):
+            raise ValueError(f"参考帧 {index} 的镜头或帧类型无效")
+        if (shot, edge) in seen:
+            raise ValueError(f"镜头 {shot} 的{edge}重复")
+        seen.add((shot, edge))
+        raw_path = _text(frame.get("file"), f"镜头 {shot}{edge}路径", 500)
+        path = PurePosixPath(raw_path)
+        if path.is_absolute() or ".." in path.parts:
+            raise ValueError(f"镜头 {shot}{edge}路径不安全")
+        candidates = (str(path), str(package_root / path))
+        filename = next((name for name in candidates if name in names), "")
+        if not filename:
+            raise ValueError(f"镜头 {shot}{edge}文件不存在：{raw_path}")
+        suffix = Path(filename).suffix.lower()
+        info = archive.getinfo(filename)
+        if suffix not in FRAME_SUFFIXES or info.file_size > MAX_FRAME_BYTES:
+            raise ValueError(f"镜头 {shot}{edge}须为不超过 20MB 的 PNG/JPEG/WebP 图片")
+        content = archive.read(info)
+        valid_signature = ((suffix == ".png" and content.startswith(b"\x89PNG\r\n\x1a\n"))
+                           or (suffix in (".jpg", ".jpeg") and content.startswith(b"\xff\xd8\xff"))
+                           or (suffix == ".webp" and content.startswith(b"RIFF") and content[8:12] == b"WEBP"))
+        if not valid_signature:
+            raise ValueError(f"镜头 {shot}{edge}文件内容与图片格式不符")
+        normalized.append({
+            "shot": shot, "edge": edge, "suffix": suffix, "content": content,
+            "source": _text(frame.get("source"), "参考帧来源", 500, required=False),
+            "productionReady": frame.get("productionReady") is True,
+            "contentHash": "sha256:" + hashlib.sha256(content).hexdigest(),
+        })
+    return normalized
 
 
 def normalize(data: dict) -> dict:
@@ -139,48 +194,75 @@ def create_project(package: dict) -> dict:
         "lessonNumber": package["lessonNumber"],
         "sourceVersion": package["sourceVersion"],
         "sources": package["sources"],
+        "referenceFrames": [{key: frame[key] for key in ("shot", "edge", "source", "productionReady", "contentHash")}
+                            for frame in package.get("referenceFrames") or []],
         "integration": "yuke-zip-import",
     }
+    shots = [dict(shot) for shot in package["shots"]]
     segments = [{
         "index": shot["index"],
         "narration": shot["narration"],
         "visual": shot["visual"],
         "seconds": shot["seconds"],
-    } for shot in package["shots"]]
-    storyboard = {
-        "title": package["title"],
-        "goal": package["goal"],
-        "sourceVersion": package["sourceVersion"],
-        "shots": package["shots"],
-    }
+    } for shot in shots]
     review = {
         "routeReviewRequired": True,
         "assertionReviewRequired": True,
         "referenceFramesAvailable": package["referenceFramesAvailable"],
-        "referenceFramesImported": 0,
+        "referenceFramesImported": len(package.get("referenceFrames") or []),
         "paidGenerationStarted": False,
     }
-    with db._conn() as conn:
-        conn.execute("INSERT INTO projects (id,title,status,source_manifest,created_at,updated_at) VALUES (?,?,?,?,?,?)",
-                     (pid, title, "draft", json.dumps(source_manifest, ensure_ascii=False), now, now))
-        conn.execute("INSERT INTO canvas_nodes (id,project_id,type,title,position_x,position_y,inputs,outputs,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                     (script_id, pid, "script", "驭课确认口播", 80, 160,
-                      json.dumps({"goal": package["goal"], "duration": package["totalSeconds"],
-                                  "sourceVersion": package["sourceVersion"]}, ensure_ascii=False),
-                      json.dumps({"script": {"title": package["title"],
-                                            "duration_seconds": package["totalSeconds"],
-                                            "segments": segments},
-                                  "sourceVersion": package["sourceVersion"]}, ensure_ascii=False),
-                      "succeeded", now, now))
-        conn.execute("INSERT INTO canvas_nodes (id,project_id,type,title,position_x,position_y,inputs,outputs,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                     (storyboard_id, pid, "storyboard", "驭课导入分镜 · 待路线与断言复核", 400, 160,
-                      json.dumps({"shot_count": len(package["shots"]),
-                                  "total_duration": package["totalSeconds"],
-                                  "sourceVersion": package["sourceVersion"]}, ensure_ascii=False),
-                      json.dumps({"storyboard": storyboard, "importReview": review}, ensure_ascii=False),
-                      "succeeded", now, now))
-        conn.execute("INSERT INTO canvas_edges (id,project_id,source_node_id,target_node_id,source_handle,target_handle) VALUES (?,?,?,?,?,?)",
-                     (edge_id, pid, script_id, storyboard_id, "output", "input"))
+    created_files = []
+    try:
+        with db._conn() as conn:
+            conn.execute("INSERT INTO projects (id,title,status,source_manifest,created_at,updated_at) VALUES (?,?,?,?,?,?)",
+                         (pid, title, "draft", json.dumps(source_manifest, ensure_ascii=False), now, now))
+            conn.execute("INSERT INTO canvas_nodes (id,project_id,type,title,position_x,position_y,inputs,outputs,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                         (script_id, pid, "script", "驭课确认口播", 80, 160,
+                          json.dumps({"goal": package["goal"], "duration": package["totalSeconds"],
+                                      "sourceVersion": package["sourceVersion"]}, ensure_ascii=False),
+                          json.dumps({"script": {"title": package["title"],
+                                                "duration_seconds": package["totalSeconds"],
+                                                "segments": segments},
+                                      "sourceVersion": package["sourceVersion"]}, ensure_ascii=False),
+                          "succeeded", now, now))
+            for frame in package.get("referenceFrames") or []:
+                asset_id = db.new_id("asset")
+                filename = asset_id + frame["suffix"]
+                (ASSETS_DIR / filename).write_bytes(frame["content"])
+                created_files.append(filename)
+                conn.execute("INSERT INTO assets (id,project_id,node_id,kind,filename,meta,created_at,folder,rights,library) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                             (asset_id, pid, storyboard_id, "image", filename,
+                              json.dumps({"source": "yuke_package_frame", "shot": frame["shot"],
+                                          "edge": frame["edge"], "evidence": frame["source"],
+                                          "contentHash": frame["contentHash"]}, ensure_ascii=False),
+                              now, "", "licensed", 0))
+                shot = next(shot for shot in shots if shot["sourceShotId"] == frame["shot"])
+                shot["ref_first_url" if frame["edge"] == "首帧" else "ref_last_url"] = f"/assets/{filename}"
+                shot["provided_frames_ready"] = shot.get("provided_frames_ready", True) and frame["productionReady"]
+            for shot in shots:
+                if shot.get("provided_frames_ready") and (shot.get("ref_first_url") or shot.get("ref_last_url")):
+                    shot["route_mode"] = "provided_frames"
+                shot.pop("provided_frames_ready", None)
+            storyboard = {
+                "title": package["title"],
+                "goal": package["goal"],
+                "sourceVersion": package["sourceVersion"],
+                "shots": shots,
+            }
+            conn.execute("INSERT INTO canvas_nodes (id,project_id,type,title,position_x,position_y,inputs,outputs,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                         (storyboard_id, pid, "storyboard", "驭课导入分镜 · 待路线与断言复核", 400, 160,
+                          json.dumps({"shot_count": len(shots),
+                                      "total_duration": package["totalSeconds"],
+                                      "sourceVersion": package["sourceVersion"]}, ensure_ascii=False),
+                          json.dumps({"storyboard": storyboard, "importReview": review}, ensure_ascii=False),
+                          "succeeded", now, now))
+            conn.execute("INSERT INTO canvas_edges (id,project_id,source_node_id,target_node_id,source_handle,target_handle) VALUES (?,?,?,?,?,?)",
+                         (edge_id, pid, script_id, storyboard_id, "output", "input"))
+    except Exception:
+        for filename in created_files:
+            (ASSETS_DIR / filename).unlink(missing_ok=True)
+        raise
     return {"project_id": pid, "script_node_id": script_id,
             "storyboard_node_id": storyboard_id, "shots": len(package["shots"]),
             "total_seconds": package["totalSeconds"], "review": review}

@@ -11,6 +11,7 @@ import json
 import httpx
 
 from ..config import provider_conf
+from ..model_gate import video_prompt
 
 TIMEOUT = httpx.Timeout(300.0, connect=15.0)
 RETRY_DELAYS = [10, 20, 40]     # 429 限流退避（秒）
@@ -132,9 +133,9 @@ class ArkAdapter:
                            first_frame_url: str | None = None,
                            last_frame_url: str | None = None,
                            resolution: str = "480p", duration: int = 5,
-                           ratio: str = "16:9") -> str:
+                           ratio: str = "16:9", reference_video_url: str | None = None) -> str:
         """创建视频生成任务，返回方舟任务 id（cgt-...）。"""
-        text = f"{prompt} --ratio {ratio} --resolution {resolution} --duration {duration}"
+        text = video_prompt(model, prompt, resolution, duration, first_frame_url, ratio, reference_video_url)
         content: list[dict] = [{"type": "text", "text": text}]
         if first_frame_url:
             content.append({"type": "image_url",
@@ -144,10 +145,16 @@ class ArkAdapter:
             content.append({"type": "image_url",
                             "image_url": {"url": last_frame_url},
                             "role": "last_frame"})
+        if reference_video_url:
+            content.append({"type": "video_url",
+                            "video_url": {"url": reference_video_url},
+                            "role": "reference_video"})
+        payload = {"model": model, "content": content}
+        if reference_video_url:
+            payload["omni_reference_task_type"] = "edit"
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
             r = await _post_retry(client, f"{self.base}/contents/generations/tasks",
-                                  headers=self.headers,
-                                  json={"model": model, "content": content})
+                                  headers=self.headers, json=payload)
             return r.json()["id"]
 
     async def research(self, model: str, query: str, max_keyword: int = 3) -> dict:
